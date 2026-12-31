@@ -4,6 +4,7 @@ import android.content.Context
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import okhttp3.Cache
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
@@ -17,14 +18,16 @@ class NetworkModule(context: Context) {
         .build()
 
     val okHttpClient: OkHttpClient = OkHttpClient.Builder()
-        .cache(Cache(File(context.cacheDir, "aether_http_cache"), 16L * 1024L * 1024L))
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .writeTimeout(12, TimeUnit.SECONDS)
+        .cache(Cache(File(context.cacheDir, "aether_http_cache"), 24L * 1024L * 1024L))
+        .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(9, TimeUnit.SECONDS)
+        .writeTimeout(6, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .addInterceptor { chain ->
             val request = chain.request().newBuilder()
                 .header("User-Agent", "AetherWeather-Android/1.0")
+                .header("Accept", "application/json")
                 .build()
             chain.proceed(request)
         }

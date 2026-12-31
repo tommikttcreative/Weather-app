@@ -261,7 +261,9 @@ private fun DailyExpandableRow(
                     TemperatureCurveChart(
                         hourly = dayHours.filterIndexed { i, _ -> i % 2 == 0 },
                         unit = settings.temperatureUnit,
-                        timeFormat = settings.timeFormat
+                        timeFormat = settings.timeFormat,
+                        language = settings.language,
+                        windUnit = settings.windUnit
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(dayHours.filterIndexed { i, _ -> i % 2 == 0 }) { h ->

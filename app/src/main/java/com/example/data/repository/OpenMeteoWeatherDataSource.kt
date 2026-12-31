@@ -13,6 +13,7 @@ import com.example.domain.model.WeatherSnapshot
 import com.example.domain.source.WeatherDataSource
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -39,10 +40,14 @@ class OpenMeteoWeatherDataSource(
                 forecastApi.getForecast(latitude = latitude, longitude = longitude)
             }
             val airQualityDeferred = async {
-                runCatching { airQualityApi.getAirQuality(latitude = latitude, longitude = longitude) }.getOrNull()
+                withTimeoutOrNull(4_000L) {
+                    runCatching { airQualityApi.getAirQuality(latitude = latitude, longitude = longitude) }.getOrNull()
+                }
             }
             val modelsDeferred = async {
-                runCatching { forecastApi.getModelComparison(latitude = latitude, longitude = longitude) }.getOrNull()
+                withTimeoutOrNull(4_000L) {
+                    runCatching { forecastApi.getModelComparison(latitude = latitude, longitude = longitude) }.getOrNull()
+                }
             }
 
             val forecast = forecastDeferred.await()

@@ -155,11 +155,13 @@ fun HourlyForecastSection(
 
         Spacer(Modifier.height(14.dp))
 
-        // Smooth temperature curve
+        // Smooth interactive temperature curve
         TemperatureCurveChart(
             hourly = next24,
             unit = settings.temperatureUnit,
             timeFormat = settings.timeFormat,
+            language = settings.language,
+            windUnit = settings.windUnit,
             modifier = Modifier.padding(horizontal = 18.dp)
         )
 

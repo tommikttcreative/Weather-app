@@ -359,15 +359,22 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
             languageCode = settingsSnapshot.language.code
         )
 
-        _officialAlerts.value = container.alertRepository.fetchOfficialWarnings(location.latitude, location.longitude)
-        _cacheCount.value = container.weatherRepository.getCacheCount()
-
         result.onSuccess { snapshot ->
+            // Show fresh weather IMMEDIATELY without blocking on alerts/cache/widgets
             _weatherState.value = WeatherUiState.Success(snapshot = snapshot, isRefreshing = false)
-            val triggered = container.alertRepository.evaluateAndPersist(snapshot, settingsSnapshot)
-            triggered.forEach { AlertNotificationHelper.showNotification(getApplication(), it) }
-            refreshWidgets()
+            viewModelScope.launch {
+                _officialAlerts.value = container.alertRepository.fetchOfficialWarnings(location.latitude, location.longitude)
+                _cacheCount.value = container.weatherRepository.getCacheCount()
+                val triggered = container.alertRepository.evaluateAndPersist(snapshot, settingsSnapshot)
+                triggered.forEach { AlertNotificationHelper.showNotification(getApplication(), it) }
+                refreshWidgets()
+            }
+            prewarmFavorites(activeKey = location.locationKey, settingsSnapshot = settingsSnapshot)
         }.onFailure { error ->
+            viewModelScope.launch {
+                _officialAlerts.value = container.alertRepository.fetchOfficialWarnings(location.latitude, location.longitude)
+                _cacheCount.value = container.weatherRepository.getCacheCount()
+            }
             val fallback = currentCached ?: container.weatherRepository.getMostRecent()
             if (fallback != null) {
                 val warning = if (settingsSnapshot.language.code == "en") {
@@ -387,6 +394,29 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
                     "Nepodařilo se načíst počasí: ${error.localizedMessage ?: "Bez připojení k internetu"}"
                 }
                 _weatherState.value = WeatherUiState.Error(message = msg)
+            }
+        }
+    }
+
+    private fun prewarmFavorites(activeKey: String, settingsSnapshot: UserSettings) {
+        if (settingsSnapshot.powerMode == PowerMode.BATTERY_SAVER) return
+        viewModelScope.launch {
+            val candidates = container.locationRepository.getAll()
+                .filter { it.locationKey != activeKey }
+                .take(4)
+            candidates.forEach { loc ->
+                runCatching {
+                    container.weatherRepository.refreshWeather(
+                        latitude = loc.latitude,
+                        longitude = loc.longitude,
+                        locationKey = loc.locationKey,
+                        locationName = loc.name,
+                        regionName = loc.region.ifBlank { loc.country },
+                        maxCacheAgeMinutes = settingsSnapshot.powerMode.cacheTtlMinutes,
+                        forceNetwork = false,
+                        languageCode = settingsSnapshot.language.code
+                    )
+                }
             }
         }
     }

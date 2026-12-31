@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,6 +28,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,27 +66,32 @@ fun LocationWeatherItem(
 ) {
     val isEn = settings.language == AppLanguage.EN
     val condition = location.cachedWmoCode?.let { WeatherCondition.fromWmoCode(it, location.cachedIsDay) }
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(18.dp)
 
-    val bgBrush = if (isActive) {
-        Brush.linearGradient(
-            listOf(AetherCyan.copy(alpha = 0.24f), Color(0xFF10243F).copy(alpha = 0.65f))
-        )
-    } else {
-        Brush.linearGradient(
-            listOf(Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.03f))
-        )
-    }
-    val borderColor = if (isActive) AetherCyan.copy(alpha = 0.62f) else Color.White.copy(alpha = 0.12f)
+    val startTint by animateColorAsState(
+        targetValue = if (isActive) Color(0xFF1D6FE8).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.045f),
+        animationSpec = tween(260),
+        label = "loc_bg_start"
+    )
+    val endTint by animateColorAsState(
+        targetValue = if (isActive) Color(0xFF0E7490).copy(alpha = 0.14f) else Color.Transparent,
+        animationSpec = tween(260),
+        label = "loc_bg_end"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isActive) Color(0xFF38BDF8).copy(alpha = 0.34f) else Color.White.copy(alpha = 0.055f),
+        animationSpec = tween(260),
+        label = "loc_border"
+    )
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(bgBrush)
+            .background(Brush.linearGradient(listOf(startTint, endTint)))
             .border(BorderStroke(1.dp, borderColor), shape)
             .clickable(onClick = onSelect)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(horizontal = 13.dp, vertical = 11.dp)
             .testTag("drawer_location_${location.locationKey}")
     ) {
         Row(

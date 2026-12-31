@@ -84,12 +84,88 @@ object WeatherFormatter {
     }
 
     fun aqiCategoryLabel(aqi: Int, language: AppLanguage): String = when {
-        aqi <= 20 -> if (language == AppLanguage.EN) "Good" else "Výborná"
-        aqi <= 40 -> if (language == AppLanguage.EN) "Fair" else "Dobrá"
-        aqi <= 60 -> if (language == AppLanguage.EN) "Moderate" else "Přijatelná"
-        aqi <= 80 -> if (language == AppLanguage.EN) "Poor" else "Zhoršená"
-        aqi <= 100 -> if (language == AppLanguage.EN) "Very poor" else "Špatná"
-        else -> if (language == AppLanguage.EN) "Extremely poor" else "Velmi špatná"
+        aqi <= 20 -> if (language == AppLanguage.EN) "Excellent" else "Výborný vzduch"
+        aqi <= 40 -> if (language == AppLanguage.EN) "Good" else "Dobrý vzduch"
+        aqi <= 60 -> if (language == AppLanguage.EN) "Moderate" else "Přijatelný vzduch"
+        aqi <= 80 -> if (language == AppLanguage.EN) "Poor" else "Zhoršený vzduch"
+        aqi <= 100 -> if (language == AppLanguage.EN) "Very poor" else "Špatný vzduch"
+        else -> if (language == AppLanguage.EN) "Hazardous" else "Velmi špatný vzduch"
+    }
+
+    fun aqiAdvice(aqi: Int, language: AppLanguage): String = when {
+        aqi <= 20 -> if (language == AppLanguage.EN) {
+            "Clean air – great for sports, walks, and opening windows."
+        } else {
+            "Čistý vzduch – ideální na sport, procházky i větrání."
+        }
+        aqi <= 40 -> if (language == AppLanguage.EN) {
+            "Good air for everyday outdoor activities without limits."
+        } else {
+            "Dobrý vzduch pro běžný pohyb venku bez omezení."
+        }
+        aqi <= 60 -> if (language == AppLanguage.EN) {
+            "Okay for most people; sensitive groups should ease heavy exercise."
+        } else {
+            "Pro většinu lidí v pořádku; citlivější by měli ubrat na zátěži."
+        }
+        aqi <= 80 -> if (language == AppLanguage.EN) {
+            "Consider limiting longer outdoor workouts and brief ventilation."
+        } else {
+            "Zvaž kratší pohyb venku a větrej jen krátce."
+        }
+        else -> if (language == AppLanguage.EN) {
+            "Avoid strenuous outdoor activity and keep windows closed."
+        } else {
+            "Omez namáhavý pohyb venku a raději nech zavřená okna."
+        }
+    }
+
+    fun pollutantRating(value: Double, goodMax: Double, fairMax: Double, language: AppLanguage): String = when {
+        value <= goodMax -> if (language == AppLanguage.EN) "Low" else "Nízké"
+        value <= fairMax -> if (language == AppLanguage.EN) "Moderate" else "Zvýšené"
+        else -> if (language == AppLanguage.EN) "High" else "Vysoké"
+    }
+
+    fun humidityHint(percent: Int, language: AppLanguage): String = when {
+        percent < 35 -> if (language == AppLanguage.EN) "Dry air" else "Suchý vzduch"
+        percent <= 65 -> if (language == AppLanguage.EN) "Comfortable" else "Příjemně"
+        percent <= 82 -> if (language == AppLanguage.EN) "Humid" else "Vlhko"
+        else -> if (language == AppLanguage.EN) "Very damp" else "Hodně vlhko"
+    }
+
+    fun windHint(kmh: Double, language: AppLanguage): String = when {
+        kmh < 6 -> if (language == AppLanguage.EN) "Calm" else "Skoro bezvětří"
+        kmh < 18 -> if (language == AppLanguage.EN) "Light breeze" else "Slabý vánek"
+        kmh < 35 -> if (language == AppLanguage.EN) "Breezy" else "Svěží vítr"
+        kmh < 55 -> if (language == AppLanguage.EN) "Windy" else "Silný vítr"
+        else -> if (language == AppLanguage.EN) "Gale" else "Vichřice"
+    }
+
+    fun uvAdviceShort(uv: Double, language: AppLanguage): String = when {
+        uv < 3.0 -> if (language == AppLanguage.EN) "No protection needed" else "Bez nutné ochrany"
+        uv < 6.0 -> if (language == AppLanguage.EN) "Sunglasses & SPF" else "Brýle a opalovací krém"
+        uv < 8.0 -> if (language == AppLanguage.EN) "Seek shade midday" else "Přes poledne stín"
+        else -> if (language == AppLanguage.EN) "Strong protection" else "Silná ochrana nutná"
+    }
+
+    fun pressureHint(hpa: Double, language: AppLanguage): String = when {
+        hpa < 1005 -> if (language == AppLanguage.EN) "Low · unsettled" else "Nízký · proměnlivo"
+        hpa <= 1022 -> if (language == AppLanguage.EN) "Normal · steady" else "Normální · stabilní"
+        else -> if (language == AppLanguage.EN) "High · calm sky" else "Vysoký · klidnější"
+    }
+
+    fun dewPointHint(dewPointC: Double, language: AppLanguage): String = when {
+        dewPointC < 5 -> if (language == AppLanguage.EN) "Crisp & dry" else "Svěží, suchý vzduch"
+        dewPointC < 13 -> if (language == AppLanguage.EN) "Pleasant" else "Příjemně"
+        dewPointC < 18 -> if (language == AppLanguage.EN) "Slightly muggy" else "Mírně dusno"
+        else -> if (language == AppLanguage.EN) "Muggy / sticky" else "Dusno"
+    }
+
+    fun visibilityHint(meters: Double, language: AppLanguage): String = when {
+        meters >= 10_000 -> if (language == AppLanguage.EN) "Clear view" else "Výborný rozhled"
+        meters >= 4_000 -> if (language == AppLanguage.EN) "Light haze" else "Mírný opar"
+        meters >= 1_000 -> if (language == AppLanguage.EN) "Misty" else "Zhoršená / opar"
+        else -> if (language == AppLanguage.EN) "Fog · caution" else "Mlha · pozor na cestě"
     }
 
     fun formatIsoHour(isoTime: String, timeFormat: TimeFormat): String {

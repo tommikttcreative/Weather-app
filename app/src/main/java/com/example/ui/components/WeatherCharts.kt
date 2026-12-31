@@ -1,77 +1,240 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.domain.logic.WeatherFormatter
+import com.example.domain.model.AppLanguage
 import com.example.domain.model.HourlyForecast
 import com.example.domain.model.TemperatureUnit
 import com.example.domain.model.TimeFormat
+import com.example.domain.model.WindUnit
 import com.example.ui.theme.AetherCyan
 import com.example.ui.theme.AetherTextMuted
+import com.example.ui.theme.AetherTextPrimary
 import com.example.ui.theme.AetherTextSecondary
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Smooth cubic Bezier temperature curve with gradient fill beneath.
+ * Interactive smooth cubic Bezier temperature curve supporting finger scrubbing & tapping.
+ * Shows live cursor hairline, highlighted point, haptic tick per hour, and floating glass tooltip.
  */
 @Composable
 fun TemperatureCurveChart(
     hourly: List<HourlyForecast>,
     unit: TemperatureUnit,
     timeFormat: TimeFormat,
+    language: AppLanguage = AppLanguage.CS,
+    windUnit: WindUnit = WindUnit.KMH,
     accent: Color = MaterialTheme.colorScheme.primary,
     modifier: Modifier = Modifier
 ) {
     val points = hourly.take(12)
     if (points.size < 2) return
 
-    val temps = points.map { WeatherFormatter.convertTemperature(it.temperatureC, unit) }
+    val isEn = language == AppLanguage.EN
+    val haptic = LocalHapticFeedback.current
+    var selectedIdx by remember(points) { mutableIntStateOf(-1) }
+
+    val temps = remember(points, unit) { points.map { WeatherFormatter.convertTemperature(it.temperatureC, unit) } }
     val minT = (temps.minOrNull() ?: 0.0) - 1.5
     val maxT = (temps.maxOrNull() ?: 10.0) + 1.5
     val span = (maxT - minT).coerceAtLeast(1.0)
+    val keyIndices = remember(points.size) { listOf(0, 3, 6, 9, points.lastIndex).distinct() }
+
+    fun indexFromX(x: Float, width: Float): Int {
+        if (width <= 0f) return 0
+        val frac = (x / width).coerceIn(0f, 1f)
+        return (frac * (points.size - 1)).roundToInt().coerceIn(0, points.lastIndex)
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+        // Live scrubbed hour readout (or subtle hint when idle)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp),
+            contentAlignment = Alignment.CenterStart
         ) {
-            listOf(0, 3, 6, 9, points.lastIndex).distinct().forEach { idx ->
-                Text(
-                    text = WeatherFormatter.formatTemperature(points[idx].temperatureC, unit),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = accent
-                )
+            val activePoint = points.getOrNull(selectedIdx)
+            if (activePoint != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(accent.copy(alpha = 0.22f), Color.White.copy(alpha = 0.08f))
+                            )
+                        )
+                        .border(1.dp, accent.copy(alpha = 0.42f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .testTag("chart_scrub_tooltip"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        WeatherGlyph(
+                            category = activePoint.condition.category,
+                            isDay = activePoint.isDay,
+                            size = 22.dp
+                        )
+                        Column {
+                            Text(
+                                text = "${
+                                    if (selectedIdx == 0) (if (isEn) "Now" else "Teď")
+                                    else WeatherFormatter.formatIsoHour(activePoint.timeIso, timeFormat)
+                                } · ${WeatherFormatter.formatTemperature(activePoint.temperatureC, unit, true)}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = AetherTextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = activePoint.condition.label(language),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AetherTextSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(Icons.Rounded.WaterDrop, contentDescription = null, tint = AetherCyan, modifier = Modifier.size(13.dp))
+                            Text(
+                                text = "${activePoint.precipitationProbPercent}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AetherCyan,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(Icons.Rounded.Air, contentDescription = null, tint = AetherTextSecondary, modifier = Modifier.size(13.dp))
+                            Text(
+                                text = WeatherFormatter.formatWind(activePoint.windSpeedKmh, windUnit),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AetherTextSecondary
+                            )
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    keyIndices.forEach { idx ->
+                        Text(
+                            text = WeatherFormatter.formatTemperature(points[idx].temperatureC, unit),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = accent
+                        )
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(6.dp))
+
+        Spacer(Modifier.height(4.dp))
+
+        // Scrubbable temperature canvas
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(92.dp)
+                .height(104.dp)
+                .pointerInput(points) {
+                    detectTapGestures { offset ->
+                        val next = indexFromX(offset.x, size.width.toFloat())
+                        if (next != selectedIdx) {
+                            selectedIdx = next
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        } else {
+                            selectedIdx = -1
+                        }
+                    }
+                }
+                .pointerInput(points) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            val next = indexFromX(offset.x, size.width.toFloat())
+                            if (next != selectedIdx) {
+                                selectedIdx = next
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val next = indexFromX(change.position.x, size.width.toFloat())
+                            if (next != selectedIdx) {
+                                selectedIdx = next
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        }
+                    )
+                }
+                .testTag("temperature_curve_chart")
         ) {
             val w = size.width
             val h = size.height
-            val padY = 12f
+            val padY = 14f
             val chartH = h - padY * 2f
 
             val coords = temps.mapIndexed { i, t ->
@@ -122,25 +285,66 @@ fun TemperatureCurveChart(
                 style = Stroke(width = 4.5f, cap = StrokeCap.Round)
             )
 
-            // Subtle nodes on key hours
-            listOf(0, 3, 6, 9, coords.lastIndex).distinct().forEach { idx ->
+            // Key hour dots when idle
+            keyIndices.forEach { idx ->
                 val pt = coords[idx]
-                drawCircle(color = Color(0xFF070D1B), radius = 7f, center = pt)
-                drawCircle(color = accent, radius = 4.5f, center = pt)
+                drawCircle(color = Color(0xFF070D1B), radius = 6.5f, center = pt)
+                drawCircle(color = accent.copy(alpha = if (selectedIdx == -1) 1f else 0.45f), radius = 4f, center = pt)
+            }
+
+            // Active scrubbed cursor hairline + luminous dot
+            if (selectedIdx in coords.indices) {
+                val activePt = coords[selectedIdx]
+                drawLine(
+                    color = accent.copy(alpha = 0.55f),
+                    start = Offset(activePt.x, 0f),
+                    end = Offset(activePt.x, h),
+                    strokeWidth = 2.5f,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(accent.copy(alpha = 0.55f), Color.Transparent),
+                        center = activePt,
+                        radius = 22f
+                    ),
+                    radius = 22f,
+                    center = activePt
+                )
+                drawCircle(color = Color(0xFF060E1C), radius = 9f, center = activePt)
+                drawCircle(color = Color.White, radius = 5.5f, center = activePt)
             }
         }
+
         Spacer(Modifier.height(6.dp))
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            listOf(0, 3, 6, 9, points.lastIndex).distinct().forEach { idx ->
+            keyIndices.forEach { idx ->
+                val isSelected = idx == selectedIdx
                 Text(
-                    text = if (idx == 0) "Teď" else WeatherFormatter.formatIsoHour(points[idx].timeIso, timeFormat),
+                    text = if (idx == 0) (if (isEn) "Now" else "Teď")
+                    else WeatherFormatter.formatIsoHour(points[idx].timeIso, timeFormat),
                     style = MaterialTheme.typography.labelSmall,
-                    color = AetherTextMuted
+                    color = if (isSelected) accent else AetherTextMuted,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                 )
             }
+        }
+
+        AnimatedVisibility(
+            visible = selectedIdx == -1,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            Text(
+                text = if (isEn) "Slide your finger across the chart for details" else "Přejížděj prstem po grafu pro detail každé hodiny",
+                style = MaterialTheme.typography.labelSmall,
+                color = AetherTextMuted.copy(alpha = 0.72f),
+                modifier = Modifier.padding(top = 4.dp)
+            )
         }
     }
 }
@@ -173,7 +377,6 @@ fun PrecipitationBarsChart(
                 val barH = (h * probFrac).coerceAtLeast(if (item.precipitationMm > 0.0) 8f else 3f)
                 val left = idx * slotW + (slotW - barW) / 2f
 
-                // Track
                 drawRoundRect(
                     color = Color.White.copy(alpha = 0.06f),
                     topLeft = Offset(left, 0f),
@@ -181,7 +384,6 @@ fun PrecipitationBarsChart(
                     cornerRadius = CornerRadius(barW / 2f, barW / 2f)
                 )
 
-                // Probability fill
                 drawRoundRect(
                     brush = Brush.verticalGradient(
                         listOf(AetherCyan, Color(0xFF2563EB)),
@@ -213,7 +415,7 @@ fun PrecipitationBarsChart(
 }
 
 /**
- * Minimalist Wind Compass Rose for Details screen.
+ * Minimalist Wind Compass Rose.
  */
 @Composable
 fun WindCompassGauge(
@@ -231,7 +433,6 @@ fun WindCompassGauge(
             center = Offset(cx, cy),
             style = Stroke(width = 2.5f)
         )
-        // Cardinal ticks
         for (i in 0 until 8) {
             val angle = Math.toRadians(i * 45.0 - 90.0)
             val inner = if (i % 2 == 0) radius - 14f else radius - 8f
@@ -243,7 +444,6 @@ fun WindCompassGauge(
                 cap = StrokeCap.Round
             )
         }
-        // Wind direction pointer
         val windAngle = Math.toRadians(directionDeg.toDouble() - 90.0)
         val tip = Offset(
             cx + (cos(windAngle) * (radius - 16f)).toFloat(),

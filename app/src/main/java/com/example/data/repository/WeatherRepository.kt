@@ -14,12 +14,15 @@ import com.example.domain.source.WeatherDataSource
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Single controlled coordinator for weather fetching & Room caching:
@@ -42,6 +45,7 @@ class WeatherRepository(
 ) {
     private val inFlightMutex = Mutex()
     private val inFlightRequests = mutableMapOf<String, Deferred<Result<WeatherSnapshot>>>()
+    private val memoryCache = ConcurrentHashMap<String, WeatherSnapshot>()
 
     private val currentAdapter = moshi.adapter(CurrentWeather::class.java)
     private val hourlyAdapter = moshi.adapter<List<HourlyForecast>>(
@@ -64,11 +68,23 @@ class WeatherRepository(
     fun observeMostRecent(): Flow<WeatherSnapshot?> =
         cacheDao.observeMostRecent().map { it?.toDomain() }
 
-    suspend fun getCached(locationKey: String): WeatherSnapshot? =
-        cacheDao.getByLocationKey(locationKey)?.toDomain()
+    suspend fun getCached(locationKey: String): WeatherSnapshot? {
+        memoryCache[locationKey]?.let { return it }
+        return withContext(Dispatchers.Default) {
+            cacheDao.getByLocationKey(locationKey)?.toDomain()?.also { snap ->
+                memoryCache[locationKey] = snap
+            }
+        }
+    }
 
-    suspend fun getMostRecent(): WeatherSnapshot? =
-        cacheDao.getMostRecent()?.toDomain()
+    suspend fun getMostRecent(): WeatherSnapshot? {
+        memoryCache.values.maxByOrNull { it.fetchedAtEpochMs }?.let { return it }
+        return withContext(Dispatchers.Default) {
+            cacheDao.getMostRecent()?.toDomain()?.also { snap ->
+                memoryCache[snap.locationKey] = snap
+            }
+        }
+    }
 
     suspend fun refreshWeather(
         latitude: Double,
@@ -80,7 +96,7 @@ class WeatherRepository(
         forceNetwork: Boolean = false,
         languageCode: String = "cs"
     ): Result<WeatherSnapshot> {
-        val cached = cacheDao.getByLocationKey(locationKey)?.toDomain()
+        val cached = getCached(locationKey)
         if (!forceNetwork && cached != null && !cached.isStale(maxCacheAgeMinutes)) {
             return Result.success(cached)
         }
@@ -98,7 +114,9 @@ class WeatherRepository(
                             languageCode = languageCode
                         )
                         result.onSuccess { snapshot ->
-                            cacheDao.upsert(snapshot.toEntity())
+                            memoryCache[locationKey] = snapshot.copy(isFromCache = true)
+                            val entity = withContext(Dispatchers.Default) { snapshot.toEntity() }
+                            cacheDao.upsert(entity)
                             onLocationSummaryUpdated(
                                 locationKey,
                                 snapshot.current.temperatureC,
@@ -124,6 +142,7 @@ class WeatherRepository(
     suspend fun getCacheCount(): Int = cacheDao.count()
 
     suspend fun clearCache() {
+        memoryCache.clear()
         cacheDao.clearAll()
     }
 
