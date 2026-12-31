@@ -57,10 +57,20 @@ fun AtmosphericBackground(
 
     var timeSeconds by remember { mutableFloatStateOf(0f) }
 
+    val isFastParticleSky = category == WeatherCategory.RAIN ||
+        category == WeatherCategory.DRIZZLE ||
+        category == WeatherCategory.FREEZING_RAIN ||
+        category == WeatherCategory.SNOW ||
+        category == WeatherCategory.THUNDERSTORM
+
     LaunchedEffect(effectiveQuality, category) {
         if (effectiveQuality == AnimationQuality.OFF) return@LaunchedEffect
         var lastNanos = 0L
-        val targetFrameIntervalNs = if (effectiveQuality == AnimationQuality.LOW) 48_000_000L else 16_000_000L
+        val targetFrameIntervalNs = when {
+            effectiveQuality == AnimationQuality.LOW -> 48_000_000L
+            isFastParticleSky -> 16_000_000L // 60 fps for crisp falling rain/snow
+            else -> 33_000_000L // 30 fps for slow clouds/fog/stars cuts GPU draw ~50%
+        }
         while (true) {
             withFrameNanos { nanos ->
                 if (lastNanos == 0L) {
@@ -93,16 +103,18 @@ fun AtmosphericBackground(
         }
     }
 
+    val skyBrush = remember(palette) {
+        Brush.verticalGradient(
+            0.0f to palette.gradientTop,
+            0.48f to palette.gradientMid,
+            1.0f to palette.gradientBottom
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    0.0f to palette.gradientTop,
-                    0.48f to palette.gradientMid,
-                    1.0f to palette.gradientBottom
-                )
-            )
+            .background(skyBrush)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width

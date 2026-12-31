@@ -1,9 +1,13 @@
 package com.example.core.database
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "weather_cache")
+@Entity(
+    tableName = "weather_cache",
+    indices = [Index(value = ["fetchedAtEpochMs"])]
+)
 data class WeatherCacheEntity(
     @PrimaryKey val locationKey: String,
     val locationName: String,
@@ -21,7 +25,10 @@ data class WeatherCacheEntity(
     val minutely15Json: String? = null
 )
 
-@Entity(tableName = "saved_locations")
+@Entity(
+    tableName = "saved_locations",
+    indices = [Index(value = ["sortOrder"])]
+)
 data class SavedLocationEntity(
     @PrimaryKey val locationKey: String,
     val name: String,
@@ -58,7 +65,10 @@ data class AlertRuleEntity(
     val lastSignature: String
 )
 
-@Entity(tableName = "alert_history")
+@Entity(
+    tableName = "alert_history",
+    indices = [Index(value = ["triggeredAtEpochMs"])]
+)
 data class AlertHistoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val ruleId: Long,

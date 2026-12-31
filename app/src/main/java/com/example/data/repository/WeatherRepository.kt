@@ -114,17 +114,26 @@ class WeatherRepository(
                             languageCode = languageCode
                         )
                         result.onSuccess { snapshot ->
+                            val newPrecip = snapshot.hourly.firstOrNull()?.precipitationProbPercent
+                            val summaryChanged = cached == null ||
+                                kotlin.math.abs(cached.current.temperatureC - snapshot.current.temperatureC) >= 0.4 ||
+                                cached.current.wmoCode != snapshot.current.wmoCode ||
+                                cached.current.isDay != snapshot.current.isDay ||
+                                cached.hourly.firstOrNull()?.precipitationProbPercent != newPrecip
+
                             memoryCache[locationKey] = snapshot.copy(isFromCache = true)
                             val entity = withContext(Dispatchers.Default) { snapshot.toEntity() }
                             cacheDao.upsert(entity)
-                            onLocationSummaryUpdated(
-                                locationKey,
-                                snapshot.current.temperatureC,
-                                snapshot.current.wmoCode,
-                                snapshot.current.isDay,
-                                snapshot.hourly.firstOrNull()?.precipitationProbPercent,
-                                snapshot.fetchedAtEpochMs
-                            )
+                            if (summaryChanged) {
+                                onLocationSummaryUpdated(
+                                    locationKey,
+                                    snapshot.current.temperatureC,
+                                    snapshot.current.wmoCode,
+                                    snapshot.current.isDay,
+                                    newPrecip,
+                                    snapshot.fetchedAtEpochMs
+                                )
+                            }
                         }
                         result
                     } finally {

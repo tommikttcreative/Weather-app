@@ -202,7 +202,7 @@ fun WeatherDashboard(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     // A. Header
-                    item(key = "header") {
+                    item(key = "header", contentType = "header") {
                         DashboardHeader(
                             locationName = snapshot.locationName,
                             regionLabel = snapshot.regionName.ifBlank { null },
@@ -219,7 +219,7 @@ fun WeatherDashboard(
 
                     // Network warning banner when offline/stale
                     if (uiState.networkWarning != null) {
-                        item(key = "network_warning") {
+                        item(key = "network_warning", contentType = "banner") {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -246,7 +246,7 @@ fun WeatherDashboard(
                     }
 
                     // B. Main weather hero
-                    item(key = "hero") {
+                    item(key = "hero", contentType = "hero") {
                         WeatherHero(
                             snapshot = snapshot,
                             settings = settings,
@@ -260,7 +260,7 @@ fun WeatherDashboard(
 
                     // Optional compact alert banner when a user rule recently triggered
                     if (recentAlert != null) {
-                        item(key = "recent_alert") {
+                        item(key = "recent_alert", contentType = "banner") {
                             LiquidGlassCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -304,8 +304,8 @@ fun WeatherDashboard(
                         }
                     }
 
-                    // C. Quick 8-metric details grid (+ expandable AQI & model comparison)
-                    item(key = "details_grid") {
+                    // C. Quick 8-metric details grid (+ plain-language air quality card)
+                    item(key = "details_grid", contentType = "details") {
                         WeatherDetailsGrid(
                             snapshot = snapshot,
                             settings = settings,
@@ -315,8 +315,8 @@ fun WeatherDashboard(
                         )
                     }
 
-                    // D. Hourly forecast + curve + 15-min nowcasting + rain-start insight
-                    item(key = "hourly") {
+                    // D. Hourly forecast + scrubbable curve + 15-min nowcasting + rain-start insight
+                    item(key = "hourly", contentType = "hourly") {
                         HourlyForecastSection(
                             snapshot = snapshot,
                             settings = settings,
@@ -327,7 +327,7 @@ fun WeatherDashboard(
                     }
 
                     // E. Expandable daily forecast (7 days, toggle up to 16)
-                    item(key = "daily") {
+                    item(key = "daily", contentType = "daily") {
                         DailyForecastExpandable(
                             snapshot = snapshot,
                             settings = settings,
@@ -338,7 +338,7 @@ fun WeatherDashboard(
                     }
 
                     // F. Interactive radar preview placed below daily forecast
-                    item(key = "radar_preview") {
+                    item(key = "radar_preview", contentType = "radar") {
                         RadarPreview(
                             radarViewModel = radarViewModel,
                             snapshot = snapshot,
@@ -351,7 +351,7 @@ fun WeatherDashboard(
                     }
 
                     // Attribution footer
-                    item(key = "attribution") {
+                    item(key = "attribution", contentType = "footer") {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()

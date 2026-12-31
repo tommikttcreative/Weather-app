@@ -12,7 +12,11 @@ import java.util.concurrent.TimeUnit
 
 object WorkScheduler {
 
-    fun schedulePeriodicSync(context: Context, powerMode: PowerMode) {
+    fun schedulePeriodicSync(
+        context: Context,
+        powerMode: PowerMode,
+        forceUpdate: Boolean = false
+    ) {
         val intervalMinutes = powerMode.refreshIntervalMinutes.coerceAtLeast(15L)
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -31,10 +35,11 @@ object WorkScheduler {
             )
             .build()
 
+        val policy = if (forceUpdate) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP
         runCatching {
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 WeatherSyncWorker.UNIQUE_WORK_NAME,
-                ExistingPeriodicWorkPolicy.UPDATE,
+                policy,
                 request
             )
         }

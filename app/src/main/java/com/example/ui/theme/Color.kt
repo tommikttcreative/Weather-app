@@ -1,5 +1,6 @@
 package com.example.ui.theme
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import com.example.domain.model.WeatherCategory
 
@@ -35,6 +36,7 @@ val RadarModerateBlue = Color(0xFF2563EB)
 val RadarHeavyGold = Color(0xFFF59E0B)
 val RadarExtremeMagenta = Color(0xFFE11D48)
 
+@Immutable
 data class AtmosphericPalette(
     val gradientTop: Color,
     val gradientMid: Color,

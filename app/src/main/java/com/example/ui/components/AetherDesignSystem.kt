@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,39 +51,68 @@ import com.example.ui.theme.AetherTextPrimary
 import com.example.ui.theme.SpaceGroteskFontFamily
 
 /**
+ * Reusable AETHER design tokens for consistent spacing, radii, and opacity across screens.
+ */
+object AetherSpacing {
+    val xs = 6.dp
+    val sm = 10.dp
+    val md = 14.dp
+    val lg = 18.dp
+    val xl = 24.dp
+}
+
+object AetherRadii {
+    val sm = 14.dp
+    val md = 20.dp
+    val lg = 26.dp
+    val xl = 32.dp
+}
+
+object AetherOpacity {
+    const val GLASS_SUBTLE = 0.055f
+    const val GLASS_DEFAULT = 0.08f
+    const val GLASS_ELEVATED = 0.14f
+    const val HAIRLINE = 0.10f
+}
+
+/**
  * Unified AETHER motion curves inspired by iOS liquid-glass physics.
  */
 object AetherMotion {
     val SmoothEase = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
-    val DrawerDurationMs = 360
-    val ExpandSpring = spring<Float>(dampingRatio = 0.82f, stiffness = 360f)
-    val QuickFadeMs = 220
+    val DrawerDurationMs = 340
+    val ExpandSpring = spring<Float>(dampingRatio = 0.84f, stiffness = 360f)
+    val QuickFadeMs = 200
 }
 
 /**
  * Liquid / Frosted glass surface container with subtle specular top edge highlight.
- * Zero harsh borders, crisp depth layering over deep navy atmospheric gradients.
+ * Brushes are remembered to avoid per-recomposition heap allocations.
  */
 @Composable
 fun LiquidGlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(26.dp),
-    contentPadding: PaddingValues = PaddingValues(18.dp),
-    tintAlpha: Float = 0.08f,
+    shape: Shape = RoundedCornerShape(AetherRadii.lg),
+    contentPadding: PaddingValues = PaddingValues(AetherSpacing.lg),
+    tintAlpha: Float = AetherOpacity.GLASS_DEFAULT,
     highlightColor: Color = Color.White,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val fillBrush = Brush.verticalGradient(
-        0.0f to Color.White.copy(alpha = tintAlpha + 0.055f),
-        0.35f to Color.White.copy(alpha = tintAlpha),
-        1.0f to Color(0xFF0A1426).copy(alpha = 0.36f)
-    )
-    val borderBrush = Brush.linearGradient(
-        0.0f to highlightColor.copy(alpha = 0.28f),
-        0.45f to Color.White.copy(alpha = 0.11f),
-        1.0f to Color.White.copy(alpha = 0.05f)
-    )
+    val fillBrush = remember(tintAlpha) {
+        Brush.verticalGradient(
+            0.0f to Color.White.copy(alpha = tintAlpha + 0.055f),
+            0.35f to Color.White.copy(alpha = tintAlpha),
+            1.0f to Color(0xFF0A1426).copy(alpha = 0.36f)
+        )
+    }
+    val borderBrush = remember(highlightColor) {
+        Brush.linearGradient(
+            0.0f to highlightColor.copy(alpha = 0.28f),
+            0.45f to Color.White.copy(alpha = 0.11f),
+            1.0f to Color.White.copy(alpha = 0.05f)
+        )
+    }
     Column(
         modifier = modifier
             .clip(shape)

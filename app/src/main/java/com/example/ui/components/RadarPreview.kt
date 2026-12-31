@@ -26,6 +26,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -65,6 +66,10 @@ fun RadarPreview(
 
     LaunchedEffect(snapshot.latitude, snapshot.longitude) {
         radarViewModel.loadTimeline(snapshot.latitude, snapshot.longitude, settings.powerMode.radarPrefetchFrames)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { radarViewModel.pause() }
     }
 
     val timeline = (radarState as? RadarUiDataState.Available)?.timeline

@@ -280,7 +280,7 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
             container.settingsDataStore.update(transform)
             val updated = container.settingsDataStore.settingsFlow.first()
             if (updated.powerMode != prevPower) {
-                WorkScheduler.schedulePeriodicSync(getApplication(), updated.powerMode)
+                WorkScheduler.schedulePeriodicSync(getApplication(), updated.powerMode, forceUpdate = true)
             }
         }
     }
@@ -302,8 +302,11 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
 
         if (s.autoLocationEnabled && container.locationTracker.hasLocationPermission()) {
             val cachedAuto = container.locationRepository.getCurrentAuto()
-            if (cachedAuto != null && !forceFreshGps) {
+            if (cachedAuto != null && (!forceFreshGps || s.powerMode == PowerMode.BATTERY_SAVER)) {
                 return cachedAuto
+            }
+            if (s.powerMode == PowerMode.BATTERY_SAVER && all.isNotEmpty() && !forceFreshGps) {
+                return all.firstOrNull { it.isDefault } ?: all.first()
             }
             val resolved = container.locationTracker.fetchCurrentLocation(
                 forceFreshFix = forceFreshGps,

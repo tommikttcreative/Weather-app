@@ -57,7 +57,9 @@ class RadarViewModel(application: Application) : AndroidViewModel(application) {
 
     private var playJob: Job? = null
     private var prefetchJob: Job? = null
+    private var tileRequestJob: Job? = null
     private var currentTimeline: RadarTimeline? = null
+    private var lastAnalyzedEpoch: Long = -1L
 
     val maxSupportedZoom: Int
         get() = container.radarDataSource.maxSupportedZoom
@@ -151,7 +153,12 @@ class RadarViewModel(application: Application) : AndroidViewModel(application) {
         prefetchLimit: Int
     ) {
         val timeline = currentTimeline ?: return
-        loadTilesAround(timeline, _selectedFrameIndex.value, centerLat, centerLon, zoom.coerceIn(3, maxSupportedZoom), prefetchLimit)
+        if (_selectedLayer.value != RadarLayer.RAIN) return
+        tileRequestJob?.cancel()
+        tileRequestJob = viewModelScope.launch {
+            delay(140L) // debounce rapid pan/pinch bursts before hitting RainViewer
+            loadTilesAround(timeline, _selectedFrameIndex.value, centerLat, centerLon, zoom.coerceIn(3, maxSupportedZoom), prefetchLimit)
+        }
     }
 
     private fun loadTilesAround(
@@ -162,6 +169,7 @@ class RadarViewModel(application: Application) : AndroidViewModel(application) {
         zoom: Int,
         prefetchLimit: Int
     ) {
+        if (_selectedLayer.value != RadarLayer.RAIN) return
         val frames = timeline.allFrames
         if (frames.isEmpty()) return
         val safeZ = zoom.coerceIn(3, maxSupportedZoom)
@@ -215,8 +223,8 @@ class RadarViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (changed) {
                 // Bound in-memory bitmap map so we never grow unbounded
-                val trimmed = if (currentMap.size > 90) {
-                    currentMap.entries.toList().takeLast(90).associate { it.key to it.value }
+                val trimmed = if (currentMap.size > 64) {
+                    currentMap.entries.toList().takeLast(64).associate { it.key to it.value }
                 } else currentMap
                 _tileBitmaps.value = trimmed
             }
@@ -236,6 +244,8 @@ class RadarViewModel(application: Application) : AndroidViewModel(application) {
         val past = timeline.pastFrames
         if (past.isEmpty()) return
         val latest = past.last()
+        if (latest.epochSeconds == lastAnalyzedEpoch) return
+        lastAnalyzedEpoch = latest.epochSeconds
         val previous = past.getOrNull(past.size - 2) ?: latest
 
         viewModelScope.launch(Dispatchers.IO) {
@@ -302,6 +312,7 @@ class RadarViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
         pause()
         prefetchJob?.cancel()
+        tileRequestJob?.cancel()
     }
 
     companion object {
