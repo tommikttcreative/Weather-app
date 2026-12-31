@@ -33,7 +33,12 @@ class RainViewerRadarDataSource(
     override val maxSupportedZoom: Int = 7
 
     private val tileCacheDir = File(context.cacheDir, "rainviewer_tiles").apply { mkdirs() }
-    private val memoryCache = object : android.util.LruCache<String, Bitmap>(48) {}
+    // Byte-sized LruCache capped at 20 MB (measured in KB) so 512x512 ARGB_8888 tiles never cause OOM
+    private val memoryCache = object : android.util.LruCache<String, Bitmap>(20 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int {
+            return (value.allocationByteCount / 1024).coerceAtLeast(1)
+        }
+    }
 
     override suspend fun fetchTimeline(): Result<RadarTimeline> = runCatching {
         val response = api.getWeatherMaps()
@@ -70,13 +75,24 @@ class RainViewerRadarDataSource(
             val size = if (tileSize >= 512) 512 else 256
             val cacheKey = "${frame.epochSeconds}_${size}_${safeZ}_${safeX}_${safeY}"
 
-            memoryCache.get(cacheKey)?.let { return@runCatching it }
+            memoryCache.get(cacheKey)?.let { cached ->
+                if (!cached.isRecycled) return@runCatching cached
+                memoryCache.remove(cacheKey)
+            }
 
             val diskFile = File(tileCacheDir, "$cacheKey.png")
             if (diskFile.exists() && diskFile.length() > 0L) {
-                BitmapFactory.decodeFile(diskFile.absolutePath)?.let { bmp ->
-                    memoryCache.put(cacheKey, bmp)
-                    return@runCatching bmp
+                val decoded = try {
+                    BitmapFactory.decodeFile(diskFile.absolutePath)
+                } catch (_: OutOfMemoryError) {
+                    memoryCache.evictAll()
+                    null
+                }
+                if (decoded != null && !decoded.isRecycled) {
+                    memoryCache.put(cacheKey, decoded)
+                    return@runCatching decoded
+                } else {
+                    diskFile.delete()
                 }
             }
 
@@ -86,9 +102,21 @@ class RainViewerRadarDataSource(
             okHttpClient.newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
                 val bytes = resp.body?.bytes() ?: error("Empty tile body")
-                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                    ?: error("Failed to decode radar tile PNG")
-                FileOutputStream(diskFile).use { it.write(bytes) }
+                val bitmap = try {
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                } catch (oom: OutOfMemoryError) {
+                    memoryCache.evictAll()
+                    throw oom
+                } ?: error("Failed to decode radar tile PNG")
+                // Atomic write so concurrent readers or cancelled coroutines never see truncated PNGs
+                val tmpFile = File(tileCacheDir, "$cacheKey.tmp")
+                runCatching {
+                    FileOutputStream(tmpFile).use { it.write(bytes) }
+                    if (!tmpFile.renameTo(diskFile)) {
+                        tmpFile.copyTo(diskFile, overwrite = true)
+                        tmpFile.delete()
+                    }
+                }.onFailure { tmpFile.delete() }
                 memoryCache.put(cacheKey, bitmap)
                 bitmap
             }

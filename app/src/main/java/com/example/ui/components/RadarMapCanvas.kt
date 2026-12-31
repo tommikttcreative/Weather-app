@@ -7,7 +7,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -133,14 +135,31 @@ fun RadarMapCanvas(
         }
     }
 
+    // Cache ImageBitmap wrappers once per map snapshot instead of allocating every draw frame
+    val imageBitmaps = remember(tileBitmaps) {
+        buildMap(tileBitmaps.size) {
+            tileBitmaps.forEach { (key, bmp) ->
+                if (!bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
+                    put(key, bmp to bmp.asImageBitmap())
+                }
+            }
+        }
+    }
+
+    val currentLatState by rememberUpdatedState(centerLat)
+    val currentOnPanAndZoom by rememberUpdatedState(onPanAndZoom)
+
     val gestureModifier = if (interactive) {
         Modifier.pointerInput(mapZoom) {
             var cumulativeZoom = 1f
             detectTransformGestures { _, pan, gestureZoom, _ ->
+                if (!pan.x.isFinite() || !pan.y.isFinite() || !gestureZoom.isFinite() || gestureZoom <= 0f) {
+                    return@detectTransformGestures
+                }
                 val worldPx = 512.0 * 2.0.pow(mapZoom)
                 val dLon = (-pan.x / worldPx) * 360.0
-                val dLat = (pan.y / worldPx) * (360.0 * cos(Math.toRadians(centerLat)))
-                cumulativeZoom *= gestureZoom
+                val dLat = (pan.y / worldPx) * (360.0 * cos(Math.toRadians(currentLatState.coerceIn(-85.0, 85.0))))
+                cumulativeZoom = (cumulativeZoom * gestureZoom).coerceIn(0.25f, 4f)
                 var zDelta = 0
                 if (cumulativeZoom >= 1.38f) {
                     zDelta = 1
@@ -149,7 +168,9 @@ fun RadarMapCanvas(
                     zDelta = -1
                     cumulativeZoom = 1f
                 }
-                onPanAndZoom(dLat, dLon, zDelta)
+                if (dLat.isFinite() && dLon.isFinite()) {
+                    currentOnPanAndZoom(dLat, dLon, zDelta)
+                }
             }
         }
     } else Modifier
@@ -157,6 +178,9 @@ fun RadarMapCanvas(
     Canvas(modifier = modifier.fillMaxSize().then(gestureModifier)) {
         val w = size.width
         val h = size.height
+        if (!w.isFinite() || !h.isFinite() || w <= 0f || h <= 0f) return@Canvas
+        if (!centerLat.isFinite() || !centerLon.isFinite()) return@Canvas
+
         val tilePx = 512.0
         val n = 2.0.pow(mapZoom)
 
@@ -235,14 +259,42 @@ fun RadarMapCanvas(
                 val safeX = ((tx % (maxIdx + 1)) + (maxIdx + 1)) % (maxIdx + 1)
                 for (ty in minTy..maxTy) {
                     if (ty !in 0..maxIdx) continue
-                    val bmp = tileBitmaps[RadarTileKey(frameEpoch, radarZ, safeX, ty)] ?: continue
-                    val dstX = (tx * radarTileScreenSize - originX).roundToInt()
-                    val dstY = (ty * radarTileScreenSize - originY).roundToInt()
-                    val dstSize = radarTileScreenSize.roundToInt() + 1
+                    val entry = imageBitmaps[RadarTileKey(frameEpoch, radarZ, safeX, ty)] ?: continue
+                    val (bmp, imageBitmap) = entry
+                    if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) continue
+
+                    // Crop tile to visible viewport so high zooms (e.g. z14 = 65536px tile) never
+                    // pass oversized destination rects into HWUI/Skia.
+                    val tileLeft = tx * radarTileScreenSize - originX
+                    val tileTop = ty * radarTileScreenSize - originY
+                    val tileRight = tileLeft + radarTileScreenSize
+                    val tileBottom = tileTop + radarTileScreenSize
+
+                    val clipLeft = tileLeft.coerceAtLeast(0.0)
+                    val clipTop = tileTop.coerceAtLeast(0.0)
+                    val clipRight = tileRight.coerceAtMost(w.toDouble())
+                    val clipBottom = tileBottom.coerceAtMost(h.toDouble())
+                    if (clipRight <= clipLeft || clipBottom <= clipTop) continue
+
+                    val srcLeft = (((clipLeft - tileLeft) / radarTileScreenSize) * bmp.width)
+                        .toInt().coerceIn(0, bmp.width - 1)
+                    val srcTop = (((clipTop - tileTop) / radarTileScreenSize) * bmp.height)
+                        .toInt().coerceIn(0, bmp.height - 1)
+                    val srcRight = kotlin.math.ceil(((clipRight - tileLeft) / radarTileScreenSize) * bmp.width)
+                        .toInt().coerceIn(srcLeft + 1, bmp.width)
+                    val srcBottom = kotlin.math.ceil(((clipBottom - tileTop) / radarTileScreenSize) * bmp.height)
+                        .toInt().coerceIn(srcTop + 1, bmp.height)
+
+                    val dstW = (clipRight - clipLeft).roundToInt() + 1
+                    val dstH = (clipBottom - clipTop).roundToInt() + 1
+                    if (dstW <= 0 || dstH <= 0) continue
+
                     drawImage(
-                        image = bmp.asImageBitmap(),
-                        dstOffset = IntOffset(dstX, dstY),
-                        dstSize = IntSize(dstSize, dstSize),
+                        image = imageBitmap,
+                        srcOffset = IntOffset(srcLeft, srcTop),
+                        srcSize = IntSize(srcRight - srcLeft, srcBottom - srcTop),
+                        dstOffset = IntOffset(clipLeft.roundToInt(), clipTop.roundToInt()),
+                        dstSize = IntSize(dstW, dstH),
                         alpha = radarAlpha,
                         filterQuality = FilterQuality.Medium
                     )
@@ -280,12 +332,14 @@ fun RadarMapCanvas(
         }
 
         // User location beacon
-        val ux = (worldX(userLon) - originX).toFloat()
-        val uy = (worldY(userLat) - originY).toFloat()
-        if (ux in -40f..w + 40f && uy in -40f..h + 40f) {
-            drawCircle(color = AetherCyan.copy(alpha = 0.25f), radius = 26f, center = Offset(ux, uy))
-            drawCircle(color = Color.White, radius = 9.5f, center = Offset(ux, uy))
-            drawCircle(color = AetherCyan, radius = 6f, center = Offset(ux, uy))
+        if (userLat.isFinite() && userLon.isFinite()) {
+            val ux = (worldX(userLon) - originX).toFloat()
+            val uy = (worldY(userLat) - originY).toFloat()
+            if (ux in -40f..w + 40f && uy in -40f..h + 40f) {
+                drawCircle(color = AetherCyan.copy(alpha = 0.25f), radius = 26f, center = Offset(ux, uy))
+                drawCircle(color = Color.White, radius = 9.5f, center = Offset(ux, uy))
+                drawCircle(color = AetherCyan, radius = 6f, center = Offset(ux, uy))
+            }
         }
     }
 }

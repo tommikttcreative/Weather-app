@@ -152,6 +152,7 @@ class AetherSidebarState(
     }
 
     fun snapTo(fraction: Float) {
+        if (!fraction.isFinite()) return
         scope.launch {
             progressAnim.snapTo(fraction.coerceIn(0f, 1f))
         }
@@ -250,13 +251,14 @@ fun AetherSidebarLayout(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val easeP = p
+                    val easeP = if (p.isFinite()) p.coerceIn(0f, 1f) else 0f
                     val scale = 1f - (0.115f * easeP)
                     scaleX = scale
                     scaleY = scale
                     transformOrigin = TransformOrigin(0.5f, 0.5f)
                     // Shift right so a clear defocused strip remains visible on the trailing side
-                    translationX = easeP * (drawerWidthPx * 0.78f).coerceAtMost(screenWidthPx * 0.74f)
+                    val maxShift = (screenWidthPx * 0.74f).coerceAtLeast(0f)
+                    translationX = easeP * (drawerWidthPx * 0.78f).coerceIn(0f, maxShift)
                     alpha = if (supportsRealBlur) {
                         1f - (0.28f * easeP)
                     } else {
@@ -265,13 +267,15 @@ fun AetherSidebarLayout(
                     }
                     if (easeP > 0.005f) {
                         clip = true
-                        shape = RoundedCornerShape((maxCornerPx * easeP).toDp())
+                        shape = RoundedCornerShape((maxCornerPx * easeP).coerceAtLeast(0f).toDp())
                     }
-                    renderEffect = if (supportsRealBlur && easeP > 0.01f) {
-                        val blurRadius = (maxBlurPx * easeP).coerceAtLeast(0.5f)
-                        RenderEffect
-                            .createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP)
-                            .asComposeRenderEffect()
+                    renderEffect = if (supportsRealBlur && easeP > 0.02f && maxBlurPx.isFinite() && maxBlurPx >= 1f) {
+                        val blurRadius = (maxBlurPx * easeP).coerceAtLeast(1f)
+                        if (blurRadius.isFinite()) {
+                            RenderEffect
+                                .createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP)
+                                .asComposeRenderEffect()
+                        } else null
                     } else {
                         null
                     }
@@ -314,6 +318,7 @@ fun AetherSidebarLayout(
                             onDragEnd = { state.settle(lastVelocity, drawerWidthPx) },
                             onDragCancel = { state.close() },
                             onHorizontalDrag = { change, dragAmount ->
+                                if (drawerWidthPx <= 0f || !dragAmount.isFinite()) return@detectHorizontalDragGestures
                                 change.consume()
                                 dragAccum = (dragAccum + dragAmount).coerceIn(0f, drawerWidthPx)
                                 lastVelocity = dragAmount * 60f
@@ -348,6 +353,7 @@ fun AetherSidebarLayout(
                             onDragEnd = { state.settle(lastVelocity, drawerWidthPx) },
                             onDragCancel = { state.settle(0f, drawerWidthPx) },
                             onHorizontalDrag = { change, dragAmount ->
+                                if (drawerWidthPx <= 0f || !dragAmount.isFinite()) return@detectHorizontalDragGestures
                                 change.consume()
                                 lastVelocity = dragAmount * 60f
                                 state.snapTo(state.progress + (dragAmount / drawerWidthPx))
@@ -427,6 +433,7 @@ fun AetherSidebarLayout(
                             onDragEnd = { state.settle(lastVelocity, drawerWidthPx) },
                             onDragCancel = { state.settle(0f, drawerWidthPx) },
                             onHorizontalDrag = { change, dragAmount ->
+                                if (drawerWidthPx <= 0f || !dragAmount.isFinite()) return@detectHorizontalDragGestures
                                 change.consume()
                                 lastVelocity = dragAmount * 60f
                                 state.snapTo(state.progress + (dragAmount / drawerWidthPx))

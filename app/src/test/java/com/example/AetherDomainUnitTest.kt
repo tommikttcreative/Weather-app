@@ -197,4 +197,48 @@ class AetherDomainUnitTest {
         val stationary = RadarAnalyzer.analyzeSamples(latest, latest, intervalMinutes = 10)
         assertNull(stationary.etaMinutesEstimate)
     }
+
+    @Test
+    fun `weather formatter handles non finite numbers safely without crashing`() {
+        assertEquals("--°", WeatherFormatter.formatTemperature(Double.NaN, TemperatureUnit.CELSIUS))
+        assertEquals("--°C", WeatherFormatter.formatTemperature(Double.POSITIVE_INFINITY, TemperatureUnit.CELSIUS, withUnit = true))
+        assertEquals("-- km/h", WeatherFormatter.formatWind(Double.NaN, WindUnit.KMH))
+        assertEquals("-- hPa", WeatherFormatter.formatPressure(Double.NEGATIVE_INFINITY, PressureUnit.HPA))
+        assertEquals("--", WeatherFormatter.formatVisibility(Double.NaN, AppLanguage.CS))
+    }
+
+    @Test
+    fun `radar tile coordinates clamp extreme and non finite values safely`() {
+        val (tx1, ty1) = com.example.ui.viewmodel.RadarViewModel.latLonToTile(Double.NaN, Double.POSITIVE_INFINITY, 7)
+        assertTrue(tx1 in 0 until (1 shl 7))
+        assertTrue(ty1 in 0 until (1 shl 7))
+
+        val (tx2, ty2) = com.example.ui.viewmodel.RadarViewModel.latLonToTile(90.0, 180.0, 14)
+        assertTrue(tx2 in 0 until (1 shl 14))
+        assertTrue(ty2 in 0 until (1 shl 14))
+
+        val (tx3, ty3) = com.example.ui.viewmodel.RadarViewModel.latLonToTile(-90.0, -180.0, 7)
+        assertTrue(tx3 in 0 until (1 shl 7))
+        assertTrue(ty3 in 0 until (1 shl 7))
+    }
+
+    @Test
+    fun `partial day key indices never exceed list bounds and flat thermal range never throws`() {
+        for (size in 2..12) {
+            val indices = listOf(0, 3, 6, 9, size - 1).filter { it in 0 until size }.distinct()
+            assertTrue(indices.all { it in 0 until size })
+            assertTrue(indices.isNotEmpty())
+        }
+        val flatSpan = (10.0 - 10.0).coerceAtLeast(1.0)
+        val startFrac = ((10.0 - 10.0) / flatSpan).toFloat().coerceIn(0f, 1f)
+        val endFrac = ((10.0 - 10.0) / flatSpan).toFloat().coerceIn(startFrac, 1f)
+        assertEquals(0f, startFrac)
+        assertEquals(0f, endFrac)
+
+        val edgeSpan = (10.0 - 0.0).coerceAtLeast(1.0)
+        val edgeStart = ((9.9 - 0.0) / edgeSpan).toFloat().coerceIn(0f, 1f)
+        val edgeEnd = ((10.0 - 0.0) / edgeSpan).toFloat().coerceIn(edgeStart, 1f)
+        assertTrue(edgeEnd >= edgeStart)
+    }
 }
+

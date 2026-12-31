@@ -65,7 +65,20 @@ object RadarAnalyzer {
 
         val immediate = wetLatest.filter { hypot(it.dxKm, it.dyKm) <= 12.0 }
         val maxImmediate = immediate.maxByOrNull { it.intensity.ordinal }?.intensity
-        val nearest = wetLatest.minByOrNull { hypot(it.dxKm, it.dyKm) }!!
+        val nearest = wetLatest.minByOrNull { hypot(it.dxKm, it.dyKm) }
+            ?: return RadarLocalInsight(
+                isRainingNow = false,
+                nearestIntensity = RainIntensity.NONE,
+                nearestDirectionCs = null,
+                nearestDirectionEn = null,
+                distanceKmEstimate = null,
+                approachTrendCs = "V tvém okolí podle posledního radarového snímku neprší.",
+                approachTrendEn = "No precipitation detected near you in the latest radar frame.",
+                etaMinutesEstimate = null,
+                confidenceLabelCs = "Odvozeno z posledních radarových snímků",
+                confidenceLabelEn = "Derived from latest radar frames",
+                derivedFromRealRadar = true
+            )
         val nearestDist = hypot(nearest.dxKm, nearest.dyKm)
         val (dirCs, dirEn) = bearingLabel(nearest.dxKm, nearest.dyKm)
 

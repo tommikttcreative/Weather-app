@@ -196,6 +196,9 @@ private fun Nowcast15MinBars(
         )
         Spacer(Modifier.height(8.dp))
         Canvas(modifier = Modifier.fillMaxWidth().height(38.dp)) {
+            if (!size.width.isFinite() || !size.height.isFinite() || size.width <= 0f || size.height <= 0f) {
+                return@Canvas
+            }
             val slotW = size.width / points.size
             val barW = (slotW * 0.6f).coerceAtLeast(5f)
             points.forEachIndexed { idx, pt ->

@@ -59,9 +59,22 @@ class LocationTracker(private val context: Context) {
         val lastKnown = if (!forceFreshFix) {
             withTimeoutOrNull(3_000L) {
                 suspendCancellableCoroutine<android.location.Location?> { cont ->
-                    fusedClient.lastLocation
-                        .addOnSuccessListener { loc -> cont.resume(loc) }
-                        .addOnFailureListener { cont.resume(null) }
+                    try {
+                        fusedClient.lastLocation
+                            .addOnSuccessListener { loc ->
+                                if (cont.isActive) cont.resume(loc)
+                            }
+                            .addOnFailureListener {
+                                if (cont.isActive) cont.resume(null)
+                            }
+                            .addOnCanceledListener {
+                                if (cont.isActive) cont.resume(null)
+                            }
+                    } catch (_: SecurityException) {
+                        if (cont.isActive) cont.resume(null)
+                    } catch (_: Exception) {
+                        if (cont.isActive) cont.resume(null)
+                    }
                 }
             }
         } else null
@@ -73,16 +86,30 @@ class LocationTracker(private val context: Context) {
             withTimeoutOrNull(8_000L) {
                 suspendCancellableCoroutine<android.location.Location?> { cont ->
                     cont.invokeOnCancellation { cts.cancel() }
-                    fusedClient.getCurrentLocation(
-                        Priority.PRIORITY_BALANCED_POWER_ACCURACY,
-                        cts.token
-                    )
-                        .addOnSuccessListener { loc -> cont.resume(loc ?: lastKnown) }
-                        .addOnFailureListener { cont.resume(lastKnown) }
+                    try {
+                        fusedClient.getCurrentLocation(
+                            Priority.PRIORITY_BALANCED_POWER_ACCURACY,
+                            cts.token
+                        )
+                            .addOnSuccessListener { loc ->
+                                if (cont.isActive) cont.resume(loc ?: lastKnown)
+                            }
+                            .addOnFailureListener {
+                                if (cont.isActive) cont.resume(lastKnown)
+                            }
+                            .addOnCanceledListener {
+                                if (cont.isActive) cont.resume(lastKnown)
+                            }
+                    } catch (_: SecurityException) {
+                        if (cont.isActive) cont.resume(lastKnown)
+                    } catch (_: Exception) {
+                        if (cont.isActive) cont.resume(lastKnown)
+                    }
                 }
             } ?: lastKnown
         } ?: return null
 
+        if (!chosen.latitude.isFinite() || !chosen.longitude.isFinite()) return null
         val (city, region, country) = reverseGeocode(chosen.latitude, chosen.longitude, languageCode)
         return ResolvedDeviceLocation(
             latitude = chosen.latitude,
@@ -109,16 +136,31 @@ class LocationTracker(private val context: Context) {
         val locale = if (languageCode == "en") Locale.ENGLISH else Locale.forLanguageTag("cs-CZ")
         try {
             val geocoder = Geocoder(context, locale)
-            @Suppress("DEPRECATION")
             val address = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 withTimeoutOrNull(4_000L) {
                     suspendCancellableCoroutine<android.location.Address?> { cont ->
-                        geocoder.getFromLocation(lat, lon, 1) { list ->
-                            cont.resume(list.firstOrNull())
+                        try {
+                            geocoder.getFromLocation(
+                                lat,
+                                lon,
+                                1,
+                                object : Geocoder.GeocodeListener {
+                                    override fun onGeocode(addresses: MutableList<android.location.Address>) {
+                                        if (cont.isActive) cont.resume(addresses.firstOrNull())
+                                    }
+
+                                    override fun onError(errorMessage: String?) {
+                                        if (cont.isActive) cont.resume(null)
+                                    }
+                                }
+                            )
+                        } catch (_: Exception) {
+                            if (cont.isActive) cont.resume(null)
                         }
                     }
                 }
             } else {
+                @Suppress("DEPRECATION")
                 geocoder.getFromLocation(lat, lon, 1)?.firstOrNull()
             }
             val city = address?.locality

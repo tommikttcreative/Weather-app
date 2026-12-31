@@ -21,6 +21,7 @@ import com.example.domain.model.WeatherUiState
 import com.example.widget.AetherLargeWidget
 import com.example.widget.AetherMediumWidget
 import com.example.widget.AetherSmallWidget
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,13 +78,25 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
     val locationStatusNote: StateFlow<String?> = _locationStatusNote.asStateFlow()
 
     private var searchJob: Job? = null
+    private var fetchJob: Job? = null
+    private var fetchRequestId: Long = 0L
     private var lastAutoLocationRefreshMs: Long = 0L
+
+    private suspend inline fun <T> safeSuspend(block: () -> T): T? {
+        return try {
+            block()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     init {
         viewModelScope.launch {
-            container.alertRepository.ensureDefaultRulesIfEmpty()
-            _cacheCount.value = container.weatherRepository.getCacheCount()
-            bootstrapInitialWeather()
+            safeSuspend { container.alertRepository.ensureDefaultRulesIfEmpty() }
+            safeSuspend { _cacheCount.value = container.weatherRepository.getCacheCount() }
+            safeSuspend { bootstrapInitialWeather() }
         }
     }
 
@@ -163,21 +176,25 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun refreshWeather(forceNetwork: Boolean = true) {
-        viewModelScope.launch {
+        fetchJob?.cancel()
+        val reqId = ++fetchRequestId
+        fetchJob = viewModelScope.launch {
             val s = settings.value
             val target = resolveTargetLocation(s, forceFreshGps = false)
-            fetchForLocation(target, forceNetwork = forceNetwork, settingsSnapshot = s)
+            fetchForLocation(target, forceNetwork = forceNetwork, settingsSnapshot = s, requestId = reqId)
         }
     }
 
     fun selectLocation(location: SavedLocation) {
-        viewModelScope.launch {
+        fetchJob?.cancel()
+        val reqId = ++fetchRequestId
+        fetchJob = viewModelScope.launch {
             updateSettings { it.copy(selectedLocationKey = location.locationKey) }
-            val cached = container.weatherRepository.getCached(location.locationKey)
-            if (cached != null) {
+            val cached = safeSuspend { container.weatherRepository.getCached(location.locationKey) }
+            if (cached != null && reqId == fetchRequestId) {
                 _weatherState.value = WeatherUiState.Success(snapshot = cached, isRefreshing = true)
             }
-            fetchForLocation(location, forceNetwork = false, settingsSnapshot = settings.value)
+            fetchForLocation(location, forceNetwork = false, settingsSnapshot = settings.value, requestId = reqId)
         }
     }
 
@@ -249,38 +266,42 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
 
     fun saveAlertRule(rule: AlertRule) {
         viewModelScope.launch {
-            container.alertRepository.saveRule(rule)
-            val snap = (weatherState.value as? WeatherUiState.Success)?.snapshot
-            if (snap != null) {
-                val triggered = container.alertRepository.evaluateAndPersist(snap, settings.value)
-                triggered.forEach { AlertNotificationHelper.showNotification(getApplication(), it) }
+            safeSuspend {
+                container.alertRepository.saveRule(rule)
+                val snap = (weatherState.value as? WeatherUiState.Success)?.snapshot
+                if (snap != null) {
+                    val triggered = container.alertRepository.evaluateAndPersist(snap, settings.value)
+                    triggered.forEach { AlertNotificationHelper.showNotification(getApplication(), it) }
+                }
             }
         }
     }
 
     fun toggleAlertRule(ruleId: Long, enabled: Boolean) {
-        viewModelScope.launch { container.alertRepository.setRuleEnabled(ruleId, enabled) }
+        viewModelScope.launch { safeSuspend { container.alertRepository.setRuleEnabled(ruleId, enabled) } }
     }
 
     fun pauseAlertRule(ruleId: Long, hours: Int) {
-        viewModelScope.launch { container.alertRepository.pauseRuleForHours(ruleId, hours) }
+        viewModelScope.launch { safeSuspend { container.alertRepository.pauseRuleForHours(ruleId, hours) } }
     }
 
     fun deleteAlertRule(ruleId: Long) {
-        viewModelScope.launch { container.alertRepository.deleteRule(ruleId) }
+        viewModelScope.launch { safeSuspend { container.alertRepository.deleteRule(ruleId) } }
     }
 
     fun clearAlertHistory() {
-        viewModelScope.launch { container.alertRepository.clearHistory() }
+        viewModelScope.launch { safeSuspend { container.alertRepository.clearHistory() } }
     }
 
     fun updateSettings(transform: (UserSettings) -> UserSettings) {
         viewModelScope.launch {
-            val prevPower = settings.value.powerMode
-            container.settingsDataStore.update(transform)
-            val updated = container.settingsDataStore.settingsFlow.first()
-            if (updated.powerMode != prevPower) {
-                WorkScheduler.schedulePeriodicSync(getApplication(), updated.powerMode, forceUpdate = true)
+            safeSuspend {
+                val prevPower = settings.value.powerMode
+                container.settingsDataStore.update(transform)
+                val updated = container.settingsDataStore.settingsFlow.first()
+                if (updated.powerMode != prevPower) {
+                    WorkScheduler.schedulePeriodicSync(getApplication(), updated.powerMode, forceUpdate = true)
+                }
             }
         }
     }
@@ -344,10 +365,11 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
     private suspend fun fetchForLocation(
         location: SavedLocation,
         forceNetwork: Boolean,
-        settingsSnapshot: UserSettings
+        settingsSnapshot: UserSettings,
+        requestId: Long = fetchRequestId
     ) {
-        val currentCached = container.weatherRepository.getCached(location.locationKey)
-        if (currentCached != null) {
+        val currentCached = safeSuspend { container.weatherRepository.getCached(location.locationKey) }
+        if (currentCached != null && requestId == fetchRequestId) {
             _weatherState.value = WeatherUiState.Success(currentCached, isRefreshing = true)
         }
 
@@ -362,23 +384,35 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
             languageCode = settingsSnapshot.language.code
         )
 
+        if (requestId != fetchRequestId) return
+
         result.onSuccess { snapshot ->
             // Show fresh weather IMMEDIATELY without blocking on alerts/cache/widgets
             _weatherState.value = WeatherUiState.Success(snapshot = snapshot, isRefreshing = false)
             viewModelScope.launch {
-                _officialAlerts.value = container.alertRepository.fetchOfficialWarnings(location.latitude, location.longitude)
-                _cacheCount.value = container.weatherRepository.getCacheCount()
-                val triggered = container.alertRepository.evaluateAndPersist(snapshot, settingsSnapshot)
-                triggered.forEach { AlertNotificationHelper.showNotification(getApplication(), it) }
+                safeSuspend {
+                    _officialAlerts.value = container.alertRepository.fetchOfficialWarnings(location.latitude, location.longitude)
+                }
+                safeSuspend {
+                    _cacheCount.value = container.weatherRepository.getCacheCount()
+                }
+                safeSuspend {
+                    val triggered = container.alertRepository.evaluateAndPersist(snapshot, settingsSnapshot)
+                    triggered.forEach { AlertNotificationHelper.showNotification(getApplication(), it) }
+                }
                 refreshWidgets()
             }
             prewarmFavorites(activeKey = location.locationKey, settingsSnapshot = settingsSnapshot)
         }.onFailure { error ->
             viewModelScope.launch {
-                _officialAlerts.value = container.alertRepository.fetchOfficialWarnings(location.latitude, location.longitude)
-                _cacheCount.value = container.weatherRepository.getCacheCount()
+                safeSuspend {
+                    _officialAlerts.value = container.alertRepository.fetchOfficialWarnings(location.latitude, location.longitude)
+                }
+                safeSuspend {
+                    _cacheCount.value = container.weatherRepository.getCacheCount()
+                }
             }
-            val fallback = currentCached ?: container.weatherRepository.getMostRecent()
+            val fallback = currentCached ?: safeSuspend { container.weatherRepository.getMostRecent() }
             if (fallback != null) {
                 val warning = if (settingsSnapshot.language.code == "en") {
                     "Offline mode · showing saved data"

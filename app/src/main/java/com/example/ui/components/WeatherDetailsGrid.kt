@@ -16,7 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
-import androidx.compose.material.icons.rounded.CompareArrows
+import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -297,6 +297,9 @@ private fun AirQualityLaymanCard(
                 .height(8.dp)
                 .clip(CircleShape)
         ) {
+            if (!size.width.isFinite() || !size.height.isFinite() || size.width <= size.height || size.height <= 0f) {
+                return@Canvas
+            }
             drawRoundRect(
                 brush = Brush.horizontalGradient(
                     listOf(AetherEmerald, Color(0xFF84CC16), AetherWarningAmber, Color(0xFFF97316), Color(0xFFFB7185))
@@ -364,7 +367,7 @@ private fun AirQualityLaymanCard(
                         else -> if (isEn) "Lower confidence – models disagree, watch updates." else "Nižší jistota – modely se rozcházejí, sleduj aktualizace."
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Rounded.CompareArrows, contentDescription = null, tint = AetherCyan, modifier = Modifier.size(15.dp))
+                        Icon(Icons.AutoMirrored.Rounded.CompareArrows, contentDescription = null, tint = AetherCyan, modifier = Modifier.size(15.dp))
                         Text(
                             text = if (isEn) "Forecast reliability" else "Spolehlivost předpovědi",
                             style = MaterialTheme.typography.labelLarge,

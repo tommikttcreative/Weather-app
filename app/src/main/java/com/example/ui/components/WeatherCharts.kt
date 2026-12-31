@@ -82,14 +82,23 @@ fun TemperatureCurveChart(
     val haptic = LocalHapticFeedback.current
     var selectedIdx by remember(points) { mutableIntStateOf(-1) }
 
-    val temps = remember(points, unit) { points.map { WeatherFormatter.convertTemperature(it.temperatureC, unit) } }
+    val temps = remember(points, unit) {
+        points.map {
+            val v = WeatherFormatter.convertTemperature(it.temperatureC, unit)
+            if (v.isFinite()) v else 0.0
+        }
+    }
     val minT = (temps.minOrNull() ?: 0.0) - 1.5
     val maxT = (temps.maxOrNull() ?: 10.0) + 1.5
     val span = (maxT - minT).coerceAtLeast(1.0)
-    val keyIndices = remember(points.size) { listOf(0, 3, 6, 9, points.lastIndex).distinct() }
+    val keyIndices = remember(points.size) {
+        listOf(0, 3, 6, 9, points.lastIndex)
+            .filter { it in points.indices }
+            .distinct()
+    }
 
     fun indexFromX(x: Float, width: Float): Int {
-        if (width <= 0f) return 0
+        if (!width.isFinite() || width <= 0f || !x.isFinite()) return 0
         val frac = (x / width).coerceIn(0f, 1f)
         return (frac * (points.size - 1)).roundToInt().coerceIn(0, points.lastIndex)
     }
@@ -234,12 +243,14 @@ fun TemperatureCurveChart(
         ) {
             val w = size.width
             val h = size.height
-            val padY = 14f
-            val chartH = h - padY * 2f
+            if (!w.isFinite() || !h.isFinite() || w <= 0f || h <= 0f || temps.size < 2) return@Canvas
+            val padY = 14f.coerceAtMost(h / 4f)
+            val chartH = (h - padY * 2f).coerceAtLeast(1f)
 
             val coords = temps.mapIndexed { i, t ->
                 val x = (i.toFloat() / (temps.size - 1)) * w
-                val y = padY + chartH * (1f - ((t - minT) / span).toFloat())
+                val norm = ((t - minT) / span).toFloat().coerceIn(0f, 1f)
+                val y = padY + chartH * (1f - norm)
                 Offset(x, y)
             }
 
@@ -287,7 +298,7 @@ fun TemperatureCurveChart(
 
             // Key hour dots when idle
             keyIndices.forEach { idx ->
-                val pt = coords[idx]
+                val pt = coords.getOrNull(idx) ?: return@forEach
                 drawCircle(color = Color(0xFF070D1B), radius = 6.5f, center = pt)
                 drawCircle(color = accent.copy(alpha = if (selectedIdx == -1) 1f else 0.45f), radius = 4f, center = pt)
             }
@@ -401,15 +412,19 @@ fun PrecipitationBarsChart(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            listOf(0, 3, 6, 9, points.lastIndex).distinct().forEach { idx ->
-                Text(
-                    text = "${points[idx].precipitationProbPercent}% · ${
-                        WeatherFormatter.formatIsoHour(points[idx].timeIso, timeFormat)
-                    }",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = AetherTextSecondary
-                )
-            }
+            listOf(0, 3, 6, 9, points.lastIndex)
+                .filter { it in points.indices }
+                .distinct()
+                .forEach { idx ->
+                    val pt = points[idx]
+                    Text(
+                        text = "${pt.precipitationProbPercent}% · ${
+                            WeatherFormatter.formatIsoHour(pt.timeIso, timeFormat)
+                        }",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AetherTextSecondary
+                    )
+                }
         }
     }
 }
@@ -476,30 +491,40 @@ fun ThermalRangeBar(
     weekMax: Double,
     modifier: Modifier = Modifier
 ) {
-    val span = (weekMax - weekMin).coerceAtLeast(1.0)
-    val startFrac = ((dayMin - weekMin) / span).toFloat().coerceIn(0f, 1f)
-    val endFrac = ((dayMax - weekMin) / span).toFloat().coerceIn(startFrac + 0.06f, 1f)
+    val safeWeekMin = if (weekMin.isFinite()) weekMin else 0.0
+    val safeWeekMax = if (weekMax.isFinite()) weekMax else safeWeekMin + 10.0
+    val safeDayMin = if (dayMin.isFinite()) dayMin else safeWeekMin
+    val safeDayMax = if (dayMax.isFinite()) dayMax else safeDayMin
+    val span = (safeWeekMax - safeWeekMin).coerceAtLeast(1.0)
+    val startFrac = ((safeDayMin - safeWeekMin) / span).toFloat().coerceIn(0f, 1f)
+    val endFrac = ((safeDayMax - safeWeekMin) / span).toFloat().coerceIn(startFrac, 1f)
 
     Canvas(modifier = modifier.height(6.dp)) {
         val w = size.width
         val h = size.height
+        if (!w.isFinite() || !h.isFinite() || w <= 0f || h <= 0f) return@Canvas
         drawRoundRect(
             color = Color.White.copy(alpha = 0.10f),
             topLeft = Offset.Zero,
             size = Size(w, h),
             cornerRadius = CornerRadius(h / 2f, h / 2f)
         )
-        val barStart = w * startFrac
-        val barWidth = (w * (endFrac - startFrac)).coerceAtLeast(h * 1.4f)
-        drawRoundRect(
-            brush = Brush.horizontalGradient(
-                listOf(Color(0xFF38BDF8), Color(0xFFF5B955)),
-                startX = barStart,
-                endX = barStart + barWidth
-            ),
-            topLeft = Offset(barStart, 0f),
-            size = Size(barWidth.coerceAtMost(w - barStart), h),
-            cornerRadius = CornerRadius(h / 2f, h / 2f)
-        )
+        val minBarW = (h * 1.4f).coerceAtMost(w)
+        val rawStart = w * startFrac
+        val rawWidth = (w * (endFrac - startFrac)).coerceAtLeast(minBarW)
+        val barStart = rawStart.coerceIn(0f, (w - minBarW).coerceAtLeast(0f))
+        val barWidth = rawWidth.coerceIn(0f, (w - barStart).coerceAtLeast(0f))
+        if (barWidth > 0f) {
+            drawRoundRect(
+                brush = Brush.horizontalGradient(
+                    listOf(Color(0xFF38BDF8), Color(0xFFF5B955)),
+                    startX = barStart,
+                    endX = barStart + barWidth
+                ),
+                topLeft = Offset(barStart, 0f),
+                size = Size(barWidth, h),
+                cornerRadius = CornerRadius(h / 2f, h / 2f)
+            )
+        }
     }
 }

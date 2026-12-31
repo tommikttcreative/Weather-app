@@ -20,7 +20,9 @@ object WeatherFormatter {
         }
 
     fun formatTemperature(tempC: Double, unit: TemperatureUnit, withUnit: Boolean = false): String {
-        val value = convertTemperature(tempC, unit).roundToInt()
+        val raw = convertTemperature(tempC, unit)
+        if (!raw.isFinite()) return if (withUnit) "--${unit.symbol}" else "--°"
+        val value = raw.roundToInt()
         return if (withUnit) "$value${unit.symbol}" else "$value°"
     }
 
@@ -33,6 +35,7 @@ object WeatherFormatter {
 
     fun formatWind(kmh: Double, unit: WindUnit): String {
         val value = convertWind(kmh, unit)
+        if (!value.isFinite()) return "-- ${unit.symbol}"
         val formatted = if (unit == WindUnit.MS) {
             String.format(Locale.US, "%.1f", value)
         } else {
@@ -50,6 +53,7 @@ object WeatherFormatter {
 
     fun formatPressure(hpa: Double, unit: PressureUnit): String {
         val value = convertPressure(hpa, unit)
+        if (!value.isFinite()) return "-- ${unit.symbol}"
         val formatted = if (unit == PressureUnit.INHG) {
             String.format(Locale.US, "%.2f", value)
         } else {
@@ -59,6 +63,7 @@ object WeatherFormatter {
     }
 
     fun formatVisibility(meters: Double, language: AppLanguage): String {
+        if (!meters.isFinite()) return "--"
         return if (meters >= 1000.0) {
             val km = meters / 1000.0
             if (km >= 10.0) "${km.roundToInt()} km" else String.format(Locale.US, "%.1f km", km)

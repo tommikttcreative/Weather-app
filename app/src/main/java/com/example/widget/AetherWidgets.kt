@@ -37,13 +37,16 @@ private val WidgetPrimary = Color(0xFFF3F6FC)
 private val WidgetSecondary = Color(0xFF9EB0CC)
 private val WidgetAccent = Color(0xFF38BDF8)
 
-private suspend fun readCachedSnapshot(context: Context): WeatherSnapshot? {
-    val app = context.applicationContext as? AetherApplication ?: return null
+private suspend fun readCachedSnapshot(context: Context): WeatherSnapshot? = runCatching {
+    val app = context.applicationContext as? AetherApplication ?: return@runCatching null
     val settings = runCatching { app.container.settingsDataStore.settingsFlow.first() }.getOrNull()
     val preferredKey = settings?.selectedLocationKey ?: "auto"
-    return app.container.weatherRepository.getCached(preferredKey)
+    app.container.weatherRepository.getCached(preferredKey)
         ?: app.container.weatherRepository.getMostRecent()
-}
+}.getOrNull()
+
+private fun formatIntTemp(tempC: Double): String =
+    if (tempC.isFinite()) "${tempC.toInt()}°" else "--°"
 
 class AetherSmallWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -130,7 +133,7 @@ private fun WidgetMediumContent(snapshot: WeatherSnapshot?) {
                 )
             }
             Text(
-                text = snapshot?.let { "${it.current.temperatureC.toInt()}°" } ?: "--°",
+                text = snapshot?.let { formatIntTemp(it.current.temperatureC) } ?: "--°",
                 style = TextStyle(color = ColorProvider(WidgetPrimary), fontSize = 32.sp, fontWeight = FontWeight.Bold)
             )
         }
@@ -146,7 +149,7 @@ private fun WidgetMediumContent(snapshot: WeatherSnapshot?) {
                         style = TextStyle(color = ColorProvider(WidgetSecondary), fontSize = 11.sp)
                     )
                     Text(
-                        text = "${hour.temperatureC.toInt()}°",
+                        text = formatIntTemp(hour.temperatureC),
                         style = TextStyle(color = ColorProvider(WidgetPrimary), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     )
                 }
@@ -174,14 +177,14 @@ private fun WidgetLargeContent(snapshot: WeatherSnapshot?) {
                 )
                 Text(
                     text = snapshot?.let {
-                        "${it.current.condition.labelCs} · Pocitově ${it.current.feelsLikeC.toInt()}°"
+                        "${it.current.condition.labelCs} · Pocitově ${formatIntTemp(it.current.feelsLikeC)}"
                     } ?: "Čeká na první synchronizaci",
                     style = TextStyle(color = ColorProvider(WidgetAccent), fontSize = 12.sp),
                     maxLines = 1
                 )
             }
             Text(
-                text = snapshot?.let { "${it.current.temperatureC.toInt()}°" } ?: "--°",
+                text = snapshot?.let { formatIntTemp(it.current.temperatureC) } ?: "--°",
                 style = TextStyle(color = ColorProvider(WidgetPrimary), fontSize = 36.sp, fontWeight = FontWeight.Bold)
             )
         }
@@ -202,7 +205,7 @@ private fun WidgetLargeContent(snapshot: WeatherSnapshot?) {
                     modifier = GlanceModifier.defaultWeight()
                 )
                 Text(
-                    text = "${hour.temperatureC.toInt()}°",
+                    text = formatIntTemp(hour.temperatureC),
                     style = TextStyle(color = ColorProvider(WidgetPrimary), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 )
             }

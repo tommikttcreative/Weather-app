@@ -147,8 +147,10 @@ fun FullscreenRadar(
             interactive = true,
             searchedMarker = searchedPin,
             onPanAndZoom = { dLat, dLon, zDelta ->
-                centerLat = (centerLat + dLat).coerceIn(40.0, 60.0)
-                centerLon = (centerLon + dLon).coerceIn(2.0, 30.0)
+                if (dLat.isFinite() && dLon.isFinite()) {
+                    centerLat = (centerLat + dLat).coerceIn(40.0, 60.0)
+                    centerLon = (centerLon + dLon).coerceIn(2.0, 30.0)
+                }
                 val nextZ = (mapZoom + zDelta).coerceIn(4, 14)
                 if (nextZ != mapZoom) mapZoom = nextZ
                 radarViewModel.requestVisibleTiles(centerLat, centerLon, mapZoom, prefetchLimit)
@@ -396,13 +398,14 @@ fun FullscreenRadar(
                                     color = AetherTextMuted
                                 )
                             }
+                            val maxFrameFloat = (frames.size - 1).coerceAtLeast(1).toFloat()
                             Slider(
-                                value = frameIndex.toFloat(),
+                                value = frameIndex.toFloat().coerceIn(0f, maxFrameFloat),
                                 onValueChange = { v ->
                                     radarViewModel.pause()
                                     radarViewModel.selectFrame(v.roundToInt(), centerLat, centerLon, mapZoom, prefetchLimit)
                                 },
-                                valueRange = 0f..((frames.size - 1).coerceAtLeast(1).toFloat()),
+                                valueRange = 0f..maxFrameFloat,
                                 colors = SliderDefaults.colors(
                                     thumbColor = AetherCyan,
                                     activeTrackColor = AetherCyan,

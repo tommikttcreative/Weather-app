@@ -55,7 +55,7 @@ object AlertNotificationHelper {
         )
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_weather)
             .setContentTitle(alert.historyItem.title)
             .setContentText(alert.historyItem.message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(alert.historyItem.message))

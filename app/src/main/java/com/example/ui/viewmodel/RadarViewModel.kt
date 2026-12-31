@@ -80,6 +80,11 @@ class RadarViewModel(application: Application) : AndroidViewModel(application) {
             val result = container.radarDataSource.fetchTimeline()
             result.onSuccess { timeline ->
                 currentTimeline = timeline
+                val validEpochs = timeline.allFrames.map { it.epochSeconds }.toSet()
+                val retained = _tileBitmaps.value.filterKeys { it.epochSeconds in validEpochs }
+                if (retained.size != _tileBitmaps.value.size) {
+                    _tileBitmaps.value = retained
+                }
                 val latestPastIndex = (timeline.pastFrames.size - 1).coerceAtLeast(0)
                 _selectedFrameIndex.value = latestPastIndex
                 _radarState.value = RadarUiDataState.Available(timeline = timeline)
@@ -171,7 +176,7 @@ class RadarViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         if (_selectedLayer.value != RadarLayer.RAIN) return
         val frames = timeline.allFrames
-        if (frames.isEmpty()) return
+        if (frames.isEmpty() || !lat.isFinite() || !lon.isFinite()) return
         val safeZ = zoom.coerceIn(3, maxSupportedZoom)
         val centerTile = latLonToTile(lat, lon, safeZ)
 
@@ -198,11 +203,14 @@ class RadarViewModel(application: Application) : AndroidViewModel(application) {
             val currentMap = _tileBitmaps.value.toMutableMap()
             var changed = false
 
-            for ((fIdxPos, fIdx) in frameIndicesToLoad.withIndex()) {
-                val frame = frames[fIdx]
+            val safeFrameIdx = frameIndex.coerceIn(0, frames.lastIndex)
+            val validIndices = frameIndicesToLoad.map { it.coerceIn(0, frames.lastIndex) }.distinct()
+            for ((fIdxPos, fIdx) in validIndices.withIndex()) {
+                val frame = frames.getOrNull(fIdx) ?: continue
                 for ((tx, ty) in coords) {
                     val key = RadarTileKey(frame.epochSeconds, safeZ, tx, ty)
-                    if (currentMap.containsKey(key)) continue
+                    val existing = currentMap[key]
+                    if (existing != null && !existing.isRecycled) continue
                     val res = container.radarDataSource.fetchTileBitmap(
                         host = timeline.host,
                         frame = frame,
@@ -212,23 +220,31 @@ class RadarViewModel(application: Application) : AndroidViewModel(application) {
                         tileSize = 512
                     )
                     res.onSuccess { bmp ->
-                        currentMap[key] = bmp
-                        changed = true
+                        if (!bmp.isRecycled) {
+                            currentMap[key] = bmp
+                            changed = true
+                        }
                     }
                 }
                 if (fIdxPos == 0 && changed) {
-                    _tileBitmaps.value = currentMap.toMap()
+                    val trimmedNow = if (currentMap.size > 36) {
+                        currentMap.entries.toList().takeLast(36).associate { it.key to it.value }
+                    } else currentMap.toMap()
+                    _tileBitmaps.value = trimmedNow
                     _isLoadingTiles.value = false
                 }
             }
             if (changed) {
-                // Bound in-memory bitmap map so we never grow unbounded
-                val trimmed = if (currentMap.size > 64) {
-                    currentMap.entries.toList().takeLast(64).associate { it.key to it.value }
-                } else currentMap
+                // Bound in-memory bitmap map tightly so GPU/native memory stays lean across long sessions
+                val trimmed = if (currentMap.size > 36) {
+                    currentMap.entries.toList().takeLast(36).associate { it.key to it.value }
+                } else currentMap.toMap()
                 _tileBitmaps.value = trimmed
             }
             _isLoadingTiles.value = false
+            // Suppress unused warning if safeFrameIdx is kept for clarity
+            @Suppress("UNUSED_EXPRESSION")
+            safeFrameIdx
         }
     }
 
@@ -281,14 +297,16 @@ class RadarViewModel(application: Application) : AndroidViewModel(application) {
         userLon: Double,
         z: Int
     ): List<RadarSampleCell>? {
+        if (!userLat.isFinite() || !userLon.isFinite()) return null
         val (tileX, tileY, px, py) = latLonToTilePixel(userLat, userLon, z, 512)
         val bmp = container.radarDataSource.fetchTileBitmap(host, frame, z, tileX, tileY, 512).getOrNull()
             ?: return null
+        if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) return null
         // Km per pixel at zoom z and latitude userLat
-        val metersPerPixel = 156543.03392 * cos(Math.toRadians(userLat)) / (2.0.pow(z) * 2.0) // 512px tile
+        val metersPerPixel = 156543.03392 * cos(Math.toRadians(userLat.coerceIn(-85.0, 85.0))) / (2.0.pow(z) * 2.0) // 512px tile
         val kmPerPixel = metersPerPixel / 1000.0
         val cells = mutableListOf<RadarSampleCell>()
-        val step = 12 // sample roughly every ~12 px (~25-30 km grid? ~15 km at z6 in Central Europe)
+        val step = 12
         val radiusPx = 90
         var dy = -radiusPx
         while (dy <= radiusPx) {
@@ -296,8 +314,8 @@ class RadarViewModel(application: Application) : AndroidViewModel(application) {
             while (dx <= radiusPx) {
                 val sx = px + dx
                 val sy = py + dy
-                if (sx in 0 until bmp.width && sy in 0 until bmp.height) {
-                    val color = bmp.getPixel(sx, sy)
+                if (!bmp.isRecycled && sx in 0 until bmp.width && sy in 0 until bmp.height) {
+                    val color = runCatching { bmp.getPixel(sx, sy) }.getOrNull() ?: 0
                     val intensity = RadarAnalyzer.classifyUniversalBluePixel(color)
                     cells.add(RadarSampleCell(dx * kmPerPixel, dy * kmPerPixel, intensity))
                 }
@@ -317,22 +335,30 @@ class RadarViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         fun latLonToTile(lat: Double, lon: Double, z: Int): Pair<Int, Int> {
-            val n = (1 shl z).toDouble()
-            val x = ((lon + 180.0) / 360.0 * n).toInt()
-            val latRad = Math.toRadians(lat.coerceIn(-85.0511, 85.0511))
-            val y = ((1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / PI) / 2.0 * n).toInt()
+            val safeLat = if (lat.isFinite()) lat.coerceIn(-85.0511, 85.0511) else 50.0755
+            val safeLon = if (lon.isFinite()) lon.coerceIn(-180.0, 180.0) else 14.4378
+            val safeZ = z.coerceIn(0, 20)
+            val maxIdx = (1 shl safeZ) - 1
+            val n = (1 shl safeZ).toDouble()
+            val x = ((safeLon + 180.0) / 360.0 * n).toInt().coerceIn(0, maxIdx)
+            val latRad = Math.toRadians(safeLat)
+            val y = ((1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / PI) / 2.0 * n).toInt().coerceIn(0, maxIdx)
             return x to y
         }
 
         private data class TilePixel(val tx: Int, val ty: Int, val px: Int, val py: Int)
 
         private fun latLonToTilePixel(lat: Double, lon: Double, z: Int, tileSize: Int): TilePixel {
-            val n = (1 shl z).toDouble()
-            val fx = (lon + 180.0) / 360.0 * n
-            val latRad = Math.toRadians(lat.coerceIn(-85.0511, 85.0511))
-            val fy = (1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / PI) / 2.0 * n
-            val tx = fx.toInt()
-            val ty = fy.toInt()
+            val safeLat = if (lat.isFinite()) lat.coerceIn(-85.0511, 85.0511) else 50.0755
+            val safeLon = if (lon.isFinite()) lon.coerceIn(-180.0, 180.0) else 14.4378
+            val safeZ = z.coerceIn(0, 20)
+            val maxIdx = (1 shl safeZ) - 1
+            val n = (1 shl safeZ).toDouble()
+            val fx = ((safeLon + 180.0) / 360.0 * n).coerceIn(0.0, maxIdx + 0.9999)
+            val latRad = Math.toRadians(safeLat)
+            val fy = ((1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / PI) / 2.0 * n).coerceIn(0.0, maxIdx + 0.9999)
+            val tx = fx.toInt().coerceIn(0, maxIdx)
+            val ty = fy.toInt().coerceIn(0, maxIdx)
             val px = ((fx - tx) * tileSize).toInt().coerceIn(0, tileSize - 1)
             val py = ((fy - ty) * tileSize).toInt().coerceIn(0, tileSize - 1)
             return TilePixel(tx, ty, px, py)
