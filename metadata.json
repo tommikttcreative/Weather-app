@@ -1,0 +1,6 @@
+{
+  "name": "AETHER Weather",
+  "description": "Prémiová meteorologická aplikace s přesnou předpovědí, inteligentní polohou, srážkovým radarem, vlastním systémem upozornění, widgety a optimalizací baterie.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

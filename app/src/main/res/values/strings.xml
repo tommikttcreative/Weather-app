@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AETHER Weather</string>
+    <string name="widget_small_desc">Aktuální teplota a počasí z lokální cache AETHER</string>
+    <string name="widget_medium_desc">Teplota, pocitová teplota a hodinová předpověď</string>
+    <string name="widget_large_desc">Přehled dne a předpověď na dalších 6 hodin</string>
+    <string name="notif_channel_alerts">Meteorologická upozornění</string>
+    <string name="notif_channel_alerts_desc">Vlastní pravidla pro srážky, vítr, mráz, UV a změny počasí</string>
+</resources>

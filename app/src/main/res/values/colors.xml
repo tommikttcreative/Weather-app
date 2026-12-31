@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="aether_void">#FF050811</color>
+    <color name="aether_surface">#FF0C1424</color>
+    <color name="aether_accent">#FF38BDF8</color>
+    <color name="aether_amber">#FFF5B955</color>
+</resources>
