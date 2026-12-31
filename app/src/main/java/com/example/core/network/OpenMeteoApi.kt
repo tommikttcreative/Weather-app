@@ -13,7 +13,9 @@ interface OpenMeteoForecastApi {
         @Query("daily") daily: String = DAILY_PARAMS,
         @Query("timezone") timezone: String = "auto",
         @Query("forecast_days") forecastDays: Int = 16,
-        @Query("wind_speed_unit") windSpeedUnit: String = "kmh"
+        @Query("wind_speed_unit") windSpeedUnit: String = "kmh",
+        @Query("minutely_15") minutely15: String = "precipitation,weather_code",
+        @Query("forecast_minutely_15") forecastMinutely15: Int = 12
     ): OpenMeteoForecastResponse
 
     @GET("v1/forecast")

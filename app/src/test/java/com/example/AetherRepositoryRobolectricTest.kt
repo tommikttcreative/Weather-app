@@ -4,9 +4,11 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.database.AetherDatabase
+import com.example.data.repository.LocationRepository
 import com.example.data.repository.WeatherRepository
 import com.example.domain.model.CurrentWeather
 import com.example.domain.model.GeocodingResult
+import com.example.domain.model.Minutely15Forecast
 import com.example.domain.model.WeatherSnapshot
 import com.example.domain.source.WeatherDataSource
 import com.squareup.moshi.Moshi
@@ -90,7 +92,14 @@ class AetherRepositoryRobolectricTest {
                         daily = emptyList(),
                         airQuality = null,
                         modelComparison = emptyList(),
-                        fetchedAtEpochMs = System.currentTimeMillis()
+                        fetchedAtEpochMs = System.currentTimeMillis(),
+                        minutely15 = listOf(
+                            Minutely15Forecast(
+                                timeIso = "2026-12-31T12:15",
+                                precipitationMm = 0.4,
+                                wmoCode = 61
+                            )
+                        )
                     )
                 )
             }
@@ -120,7 +129,32 @@ class AetherRepositoryRobolectricTest {
         assertNotNull(preservedCache)
         assertEquals("Praha", preservedCache!!.locationName)
         assertEquals(11.5, preservedCache.current.temperatureC, 0.01)
+        assertEquals(1, preservedCache.minutely15.size)
+        assertEquals(0.4, preservedCache.minutely15.first().precipitationMm, 0.001)
         assertTrue(preservedCache.isFromCache)
+    }
+
+    @Test
+    fun `location repository supports reordering default selection and precip summary`() = runTest {
+        val locRepo = LocationRepository(db.savedLocationDao())
+        val prague = locRepo.addFavorite(
+            GeocodingResult("Praha", "Hlavní město Praha", "Česko", 50.08, 14.44)
+        )
+        val brno = locRepo.addFavorite(
+            GeocodingResult("Brno", "Jihomoravský kraj", "Česko", 49.20, 16.61)
+        )
+
+        locRepo.updateWeatherSummary(brno.locationKey, 9.0, 61, true, 80, 1_700_000_000L)
+        locRepo.moveFavorite(brno.locationKey, moveUp = true)
+        locRepo.setDefaultLocation(brno.locationKey)
+
+        val all = locRepo.getAll()
+        assertEquals(2, all.size)
+        assertEquals(brno.locationKey, all.first().locationKey)
+        assertTrue(all.first().isDefault)
+        assertEquals(80, all.first().cachedPrecipProb)
+        assertEquals(prague.locationKey, all[1].locationKey)
+        assertEquals(false, all[1].isDefault)
     }
 
     @Test

@@ -8,34 +8,22 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Radar
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Radar
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,9 +34,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -60,50 +48,29 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.domain.model.AnimationQuality
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.WeatherCategory
 import com.example.domain.model.WeatherUiState
+import com.example.ui.components.AetherMotion
 import com.example.ui.components.AtmosphericBackground
+import com.example.ui.components.FrostedGlassDrawer
+import com.example.ui.screens.AboutDialog
 import com.example.ui.screens.AlertsScreen
-import com.example.ui.screens.DetailsScreen
-import com.example.ui.screens.ForecastScreen
-import com.example.ui.screens.HomeScreen
-import com.example.ui.screens.LocationsScreen
-import com.example.ui.screens.RadarScreen
-import com.example.ui.screens.SettingsScreen
-import com.example.ui.theme.AetherTextMuted
-import com.example.ui.theme.AetherTextPrimary
+import com.example.ui.screens.FullscreenRadar
+import com.example.ui.screens.SettingsPanel
+import com.example.ui.screens.WeatherDashboard
 import com.example.ui.theme.AetherWeatherTheme
 import com.example.ui.theme.atmosphericPaletteFor
 import com.example.ui.viewmodel.AetherViewModel
 import com.example.ui.viewmodel.RadarViewModel
 
 private object AetherRoutes {
-    const val HOME = "home"
-    const val FORECAST = "forecast"
-    const val RADAR = "radar"
-    const val ALERTS = "alerts"
+    const val DASHBOARD = "dashboard"
+    const val FULLSCREEN_RADAR = "fullscreen_radar"
     const val SETTINGS = "settings"
-    const val DETAILS = "details"
-    const val LOCATIONS = "locations"
+    const val ALERTS = "alerts"
 }
-
-private data class BottomNavTab(
-    val route: String,
-    val labelCs: String,
-    val labelEn: String,
-    val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector,
-    val testTag: String
-)
-
-private val BOTTOM_TABS = listOf(
-    BottomNavTab(AetherRoutes.HOME, "Domů", "Home", Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
-    BottomNavTab(AetherRoutes.FORECAST, "Předpověď", "Forecast", Icons.Rounded.CalendarMonth, Icons.Outlined.CalendarMonth, "nav_forecast"),
-    BottomNavTab(AetherRoutes.RADAR, "Radar", "Radar", Icons.Rounded.Radar, Icons.Outlined.Radar, "nav_radar"),
-    BottomNavTab(AetherRoutes.ALERTS, "Výstrahy", "Alerts", Icons.Rounded.Notifications, Icons.Outlined.Notifications, "nav_alerts"),
-    BottomNavTab(AetherRoutes.SETTINGS, "Nastavení", "Settings", Icons.Rounded.Settings, Icons.Outlined.Settings, "nav_settings")
-)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -122,7 +89,7 @@ private fun AetherAppRoot(
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route ?: AetherRoutes.HOME
+    val currentRoute = backStackEntry?.destination?.route ?: AetherRoutes.DASHBOARD
 
     val settings by weatherViewModel.settings.collectAsStateWithLifecycle()
     val weatherState by weatherViewModel.weatherState.collectAsStateWithLifecycle()
@@ -135,9 +102,11 @@ private fun AetherAppRoot(
     val isSearching by weatherViewModel.isSearching.collectAsStateWithLifecycle()
     val cacheCount by weatherViewModel.cacheCount.collectAsStateWithLifecycle()
     val hasLocationPermission by weatherViewModel.hasLocationPermission.collectAsStateWithLifecycle()
-    val locationNote by weatherViewModel.locationStatusNote.collectAsStateWithLifecycle()
 
     val isEn = settings.language == AppLanguage.EN
+    val dashboardListState = rememberLazyListState()
+    var isDrawerOpen by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
 
     // Track foreground lifecycle so atmospheric animations pause immediately when backgrounded
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -174,12 +143,38 @@ private fun AetherAppRoot(
         }
     }
 
+    // Close drawer cleanly when navigating away from the dashboard
+    LaunchedEffect(currentRoute) {
+        if (currentRoute != AetherRoutes.DASHBOARD && isDrawerOpen) {
+            isDrawerOpen = false
+        }
+    }
+
     val snapshot = (weatherState as? WeatherUiState.Success)?.snapshot
     val category = snapshot?.current?.condition?.category ?: WeatherCategory.PARTLY_CLOUDY
     val isDay = snapshot?.current?.isDay ?: false
     val palette = atmosphericPaletteFor(category, isDay, settings.adaptiveTheme)
 
-    val showBottomBar = currentRoute in BOTTOM_TABS.map { it.route }
+    val allowBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        settings.effectiveAnimationQuality != AnimationQuality.OFF
+
+    val contentScale by animateFloatAsState(
+        targetValue = if (isDrawerOpen) 0.94f else 1f,
+        animationSpec = tween(AetherMotion.DrawerDurationMs, easing = AetherMotion.SmoothEase),
+        label = "drawer_content_scale"
+    )
+    val contentShiftPx by animateFloatAsState(
+        targetValue = if (isDrawerOpen) 96f else 0f,
+        animationSpec = tween(AetherMotion.DrawerDurationMs, easing = AetherMotion.SmoothEase),
+        label = "drawer_content_shift"
+    )
+    val contentBlurRadius by animateDpAsState(
+        targetValue = if (isDrawerOpen && allowBlur) 14.dp else 0.dp,
+        animationSpec = tween(AetherMotion.DrawerDurationMs, easing = AetherMotion.SmoothEase),
+        label = "drawer_content_blur"
+    )
+
+    val activeLocationKey = snapshot?.locationKey ?: settings.selectedLocationKey
 
     AetherWeatherTheme(palette = palette) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -188,156 +183,69 @@ private fun AetherAppRoot(
                 category = category,
                 isDay = isDay,
                 animationQuality = settings.effectiveAnimationQuality,
-                isActive = isAppResumed && currentRoute != AetherRoutes.RADAR
+                isActive = isAppResumed && currentRoute != AetherRoutes.FULLSCREEN_RADAR && !isDrawerOpen
             )
 
-            Scaffold(
-                containerColor = Color.Transparent,
-                contentWindowInsets = WindowInsets.safeDrawing,
-                bottomBar = {
-                    if (showBottomBar) {
-                        Box(
-                            modifier = Modifier
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                .navigationBarsPadding()
-                        ) {
-                            NavigationBar(
-                                containerColor = Color(0xD6080F1E),
-                                tonalElevation = 0.dp,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(28.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(28.dp))
-                            ) {
-                                BOTTOM_TABS.forEach { tab ->
-                                    val selected = currentRoute == tab.route
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = {
-                                            if (currentRoute != tab.route) {
-                                                navController.navigate(tab.route) {
-                                                    popUpTo(AetherRoutes.HOME) { saveState = true }
-                                                    launchSingleTop = true
-                                                    restoreState = true
-                                                }
-                                            }
-                                        },
-                                        icon = {
-                                            Icon(
-                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                contentDescription = if (isEn) tab.labelEn else tab.labelCs
-                                            )
-                                        },
-                                        label = {
-                                            Text(
-                                                text = if (isEn) tab.labelEn else tab.labelCs,
-                                                maxLines = 1,
-                                                style = MaterialTheme.typography.labelSmall
-                                            )
-                                        },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = palette.accent,
-                                            selectedTextColor = AetherTextPrimary,
-                                            unselectedIconColor = AetherTextMuted,
-                                            unselectedTextColor = AetherTextMuted,
-                                            indicatorColor = palette.accent.copy(alpha = 0.18f)
-                                        ),
-                                        modifier = Modifier.testTag(tab.testTag)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            ) { innerPadding ->
-                NavHost(
-                    navController = navController,
-                    startDestination = AetherRoutes.HOME,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = innerPadding.calculateTopPadding())
-                ) {
-                    composable(AetherRoutes.HOME) {
-                        HomeScreen(
+            NavHost(
+                navController = navController,
+                startDestination = AetherRoutes.DASHBOARD,
+                modifier = Modifier.fillMaxSize(),
+                enterTransition = { fadeIn(tween(240)) + slideInHorizontally(tween(260)) { it / 6 } },
+                exitTransition = { fadeOut(tween(180)) },
+                popEnterTransition = { fadeIn(tween(220)) },
+                popExitTransition = { fadeOut(tween(180)) + slideOutHorizontally(tween(240)) { it / 6 } }
+            ) {
+                composable(AetherRoutes.DASHBOARD) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        WeatherDashboard(
                             uiState = weatherState,
                             settings = settings,
                             recentAlert = alertHistory.firstOrNull(),
-                            onOpenLocations = { navController.navigate(AetherRoutes.LOCATIONS) },
-                            onOpenDetails = { navController.navigate(AetherRoutes.DETAILS) },
-                            onOpenForecast = { navController.navigate(AetherRoutes.FORECAST) },
-                            onOpenRadar = { navController.navigate(AetherRoutes.RADAR) },
-                            onOpenAlerts = { navController.navigate(AetherRoutes.ALERTS) },
-                            onRefresh = { weatherViewModel.refreshWeather(forceNetwork = true) }
-                        )
-                    }
-                    composable(AetherRoutes.FORECAST) {
-                        ForecastScreen(
-                            uiState = weatherState,
-                            settings = settings
-                        )
-                    }
-                    composable(AetherRoutes.RADAR) {
-                        RadarScreen(
                             radarViewModel = radarViewModel,
-                            weatherUiState = weatherState,
-                            settings = settings,
-                            onOpenLocations = { navController.navigate(AetherRoutes.LOCATIONS) }
-                        )
-                    }
-                    composable(AetherRoutes.ALERTS) {
-                        AlertsScreen(
-                            rules = alertRules,
-                            history = alertHistory,
-                            officialStatus = officialAlerts,
-                            locations = locations,
-                            settings = settings,
-                            onSaveRule = weatherViewModel::saveAlertRule,
-                            onToggleRule = weatherViewModel::toggleAlertRule,
-                            onPauseRule = weatherViewModel::pauseAlertRule,
-                            onDeleteRule = weatherViewModel::deleteAlertRule,
-                            onClearHistory = weatherViewModel::clearAlertHistory,
-                            onRequestNotificationPermission = {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            listState = dashboardListState,
+                            isAppResumed = isAppResumed,
+                            isDrawerOpen = isDrawerOpen,
+                            onOpenDrawer = { isDrawerOpen = true },
+                            onRefresh = { weatherViewModel.refreshWeather(forceNetwork = true) },
+                            onOpenFullscreenRadar = { navController.navigate(AetherRoutes.FULLSCREEN_RADAR) },
+                            onOpenAlerts = { navController.navigate(AetherRoutes.ALERTS) },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .windowInsetsPadding(WindowInsets.statusBars)
+                                .graphicsLayer {
+                                    scaleX = contentScale
+                                    scaleY = contentScale
+                                    translationX = contentShiftPx
                                 }
-                            }
+                                .then(
+                                    if (isDrawerOpen) Modifier.clip(RoundedCornerShape(28.dp))
+                                    else Modifier
+                                )
+                                .then(
+                                    if (contentBlurRadius > 0.dp) Modifier.blur(contentBlurRadius)
+                                    else Modifier
+                                )
                         )
-                    }
-                    composable(AetherRoutes.SETTINGS) {
-                        SettingsScreen(
-                            settings = settings,
-                            cacheCount = cacheCount,
-                            onUpdateSettings = weatherViewModel::updateSettings,
-                            onOpenLocations = { navController.navigate(AetherRoutes.LOCATIONS) },
-                            onClearCache = weatherViewModel::clearCache
-                        )
-                    }
-                    composable(AetherRoutes.DETAILS) {
-                        DetailsScreen(
-                            uiState = weatherState,
-                            settings = settings,
-                            onBack = { navController.popBackStack() }
-                        )
-                    }
-                    composable(AetherRoutes.LOCATIONS) {
-                        LocationsScreen(
+
+                        FrostedGlassDrawer(
+                            visible = isDrawerOpen,
                             locations = locations,
-                            selectedLocationKey = settings.selectedLocationKey,
+                            activeLocationKey = activeLocationKey,
                             searchQuery = searchQuery,
                             searchResults = searchResults,
                             isSearching = isSearching,
                             hasLocationPermission = hasLocationPermission,
-                            locationStatusNote = locationNote,
                             settings = settings,
+                            onDismiss = { isDrawerOpen = false },
+                            onSelectLocation = weatherViewModel::selectLocation,
                             onSearchQueryChange = weatherViewModel::onSearchQueryChanged,
                             onAddFavorite = { result ->
                                 weatherViewModel.addFavoriteLocation(result, selectImmediately = true)
-                                navController.popBackStack()
-                            },
-                            onSelectLocation = { loc ->
-                                weatherViewModel.selectLocation(loc)
-                                navController.popBackStack()
+                                isDrawerOpen = false
                             },
                             onRemoveFavorite = weatherViewModel::removeFavoriteLocation,
+                            onMoveFavorite = weatherViewModel::moveFavoriteLocation,
+                            onSetDefault = weatherViewModel::setDefaultLocation,
                             onRequestLocationPermission = {
                                 locationLauncher.launch(
                                     arrayOf(
@@ -346,11 +254,71 @@ private fun AetherAppRoot(
                                     )
                                 )
                             },
-                            onRefreshCurrentLocation = { weatherViewModel.refreshCurrentLocation(forceFreshGps = true) },
-                            onBack = { navController.popBackStack() }
+                            onOpenSettings = { navController.navigate(AetherRoutes.SETTINGS) },
+                            onOpenAlerts = { navController.navigate(AetherRoutes.ALERTS) },
+                            onOpenAbout = { showAboutDialog = true }
                         )
                     }
                 }
+
+                composable(AetherRoutes.FULLSCREEN_RADAR) {
+                    FullscreenRadar(
+                        radarViewModel = radarViewModel,
+                        weatherUiState = weatherState,
+                        settings = settings,
+                        searchQuery = searchQuery,
+                        searchResults = searchResults,
+                        isSearching = isSearching,
+                        onSearchQueryChange = weatherViewModel::onSearchQueryChanged,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(AetherRoutes.SETTINGS) {
+                    SettingsPanel(
+                        settings = settings,
+                        cacheCount = cacheCount,
+                        onUpdateSettings = weatherViewModel::updateSettings,
+                        onClearCache = weatherViewModel::clearCache,
+                        onOpenAbout = { showAboutDialog = true },
+                        onBack = { navController.popBackStack() },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                    )
+                }
+
+                composable(AetherRoutes.ALERTS) {
+                    AlertsScreen(
+                        rules = alertRules,
+                        history = alertHistory,
+                        officialStatus = officialAlerts,
+                        locations = locations,
+                        settings = settings,
+                        onSaveRule = weatherViewModel::saveAlertRule,
+                        onToggleRule = weatherViewModel::toggleAlertRule,
+                        onPauseRule = weatherViewModel::pauseAlertRule,
+                        onDeleteRule = weatherViewModel::deleteAlertRule,
+                        onClearHistory = weatherViewModel::clearAlertHistory,
+                        onRequestNotificationPermission = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        },
+                        onBack = { navController.popBackStack() },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                            .padding(top = 0.dp)
+                    )
+                }
+            }
+
+            if (showAboutDialog) {
+                AboutDialog(
+                    language = settings.language,
+                    onDismiss = { showAboutDialog = false }
+                )
             }
 
             if (showLocationRationale) {

@@ -52,8 +52,8 @@ class AppContainer(context: Context) {
             cacheDao = database.weatherCacheDao(),
             dataSource = weatherDataSource,
             moshi = networkModule.moshi,
-            onLocationSummaryUpdated = { key, tempC, wmoCode, isDay, updatedAt ->
-                locationRepository.updateWeatherSummary(key, tempC, wmoCode, isDay, updatedAt)
+            onLocationSummaryUpdated = { key, tempC, wmoCode, isDay, precipProb, updatedAt ->
+                locationRepository.updateWeatherSummary(key, tempC, wmoCode, isDay, precipProb, updatedAt)
             }
         )
     }

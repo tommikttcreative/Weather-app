@@ -12,7 +12,7 @@ import androidx.room.RoomDatabase
         AlertRuleEntity::class,
         AlertHistoryEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AetherDatabase : RoomDatabase() {

@@ -17,7 +17,8 @@ data class WeatherCacheEntity(
     val airQualityJson: String?,
     val modelComparisonJson: String,
     val fetchedAtEpochMs: Long,
-    val dataSourceName: String
+    val dataSourceName: String,
+    val minutely15Json: String? = null
 )
 
 @Entity(tableName = "saved_locations")
@@ -33,7 +34,9 @@ data class SavedLocationEntity(
     val lastUpdatedEpochMs: Long,
     val cachedTempC: Double?,
     val cachedWmoCode: Int?,
-    val cachedIsDay: Boolean
+    val cachedIsDay: Boolean,
+    val cachedPrecipProb: Int? = null,
+    val isDefault: Boolean = false
 )
 
 @Entity(tableName = "alert_rules")

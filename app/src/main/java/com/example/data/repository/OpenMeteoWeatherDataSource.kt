@@ -53,7 +53,7 @@ class OpenMeteoWeatherDataSource(
             val hourlyDto = forecast.hourly
             val hourlyTimes = hourlyDto?.time.orEmpty()
             val startIdx = hourlyTimes.indexOfFirst { it.startsWith(currentHourPrefix) }.coerceAtLeast(0)
-            val endIdx = (startIdx + 48).coerceAtMost(hourlyTimes.size)
+            val endIdx = (startIdx + 168).coerceAtMost(hourlyTimes.size)
             val isoParser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US).apply {
                 timeZone = runCatching { TimeZone.getTimeZone(tz) }.getOrDefault(TimeZone.getDefault())
             }
@@ -139,6 +139,15 @@ class OpenMeteoWeatherDataSource(
             val modelMap = modelsDeferred.await()?.hourly.orEmpty()
             val modelComparison = parseModelComparison(modelMap)
 
+            val minutelyDto = forecast.minutely15
+            val minutelyList = minutelyDto?.time.orEmpty().mapIndexed { idx, timeStr ->
+                com.example.domain.model.Minutely15Forecast(
+                    timeIso = timeStr,
+                    precipitationMm = minutelyDto?.precipitation?.getOrNull(idx) ?: 0.0,
+                    wmoCode = minutelyDto?.weatherCode?.getOrNull(idx) ?: 0
+                )
+            }
+
             WeatherSnapshot(
                 locationKey = locationKey,
                 locationName = locationName,
@@ -153,7 +162,8 @@ class OpenMeteoWeatherDataSource(
                 modelComparison = modelComparison,
                 fetchedAtEpochMs = System.currentTimeMillis(),
                 dataSourceName = providerName,
-                isFromCache = false
+                isFromCache = false,
+                minutely15 = minutelyList
             )
         }
     }

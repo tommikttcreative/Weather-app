@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -16,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
@@ -85,8 +88,12 @@ fun AlertsScreen(
     onDeleteRule: (Long) -> Unit,
     onClearHistory: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    if (onBack != null) {
+        BackHandler(onBack = onBack)
+    }
     val isEn = settings.language == AppLanguage.EN
     var showCreateSheet by remember { mutableStateOf(false) }
 
@@ -97,34 +104,52 @@ fun AlertsScreen(
                 onClick = { showCreateSheet = true },
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = Color(0xFF050811),
-                modifier = Modifier.padding(bottom = 82.dp).testTag("alerts_add_rule_fab")
+                modifier = Modifier.navigationBarsPadding().padding(bottom = 12.dp).testTag("alerts_add_rule_fab")
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = if (isEn) "Add rule" else "Přidat pravidlo")
             }
         }
     ) { _ ->
         LazyColumn(
-            modifier = modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 156.dp),
+            modifier = modifier.fillMaxSize().navigationBarsPadding(),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             item {
-                Column(modifier = Modifier.fillMaxWidth().widthIn(max = 600.dp)) {
-                    Text(
-                        text = if (isEn) "Alerts" else "Upozornění",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = AetherTextPrimary
-                    )
-                    Text(
-                        text = if (isEn) {
-                            "Custom rules evaluated locally via WorkManager"
-                        } else {
-                            "Vlastní pravidla s deduplikací, cooldownem a tichým režimem"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AetherTextSecondary
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (onBack != null) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.testTag("alerts_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = if (isEn) "Back" else "Zpět",
+                                tint = AetherTextPrimary
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = if (isEn) "Alerts" else "Upozornění",
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = AetherTextPrimary
+                        )
+                        Text(
+                            text = if (isEn) {
+                                "Custom rules evaluated locally via WorkManager"
+                            } else {
+                                "Vlastní pravidla s deduplikací, cooldownem a tichým režimem"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AetherTextSecondary
+                        )
+                    }
                 }
             }
 

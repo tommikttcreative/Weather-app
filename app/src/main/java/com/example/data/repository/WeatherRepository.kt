@@ -7,6 +7,7 @@ import com.example.domain.model.CurrentWeather
 import com.example.domain.model.DailyForecast
 import com.example.domain.model.GeocodingResult
 import com.example.domain.model.HourlyForecast
+import com.example.domain.model.Minutely15Forecast
 import com.example.domain.model.ModelComparisonPoint
 import com.example.domain.model.WeatherSnapshot
 import com.example.domain.source.WeatherDataSource
@@ -30,7 +31,14 @@ class WeatherRepository(
     private val cacheDao: WeatherCacheDao,
     private val dataSource: WeatherDataSource,
     private val moshi: Moshi,
-    private val onLocationSummaryUpdated: suspend (key: String, tempC: Double, wmoCode: Int, isDay: Boolean, updatedAt: Long) -> Unit = { _, _, _, _, _ -> }
+    private val onLocationSummaryUpdated: suspend (
+        key: String,
+        tempC: Double,
+        wmoCode: Int,
+        isDay: Boolean,
+        precipProb: Int?,
+        updatedAt: Long
+    ) -> Unit = { _, _, _, _, _, _ -> }
 ) {
     private val inFlightMutex = Mutex()
     private val inFlightRequests = mutableMapOf<String, Deferred<Result<WeatherSnapshot>>>()
@@ -45,6 +53,9 @@ class WeatherRepository(
     private val aqAdapter = moshi.adapter(AirQualitySnapshot::class.java)
     private val modelAdapter = moshi.adapter<List<ModelComparisonPoint>>(
         Types.newParameterizedType(List::class.java, ModelComparisonPoint::class.java)
+    )
+    private val minutelyAdapter = moshi.adapter<List<Minutely15Forecast>>(
+        Types.newParameterizedType(List::class.java, Minutely15Forecast::class.java)
     )
 
     fun observeCached(locationKey: String): Flow<WeatherSnapshot?> =
@@ -93,6 +104,7 @@ class WeatherRepository(
                                 snapshot.current.temperatureC,
                                 snapshot.current.wmoCode,
                                 snapshot.current.isDay,
+                                snapshot.hourly.firstOrNull()?.precipitationProbPercent,
                                 snapshot.fetchedAtEpochMs
                             )
                         }
@@ -132,7 +144,8 @@ class WeatherRepository(
         airQualityJson = airQuality?.let { aqAdapter.toJson(it) },
         modelComparisonJson = modelAdapter.toJson(modelComparison),
         fetchedAtEpochMs = fetchedAtEpochMs,
-        dataSourceName = dataSourceName
+        dataSourceName = dataSourceName,
+        minutely15Json = minutelyAdapter.toJson(minutely15)
     )
 
     private fun WeatherCacheEntity.toDomain(): WeatherSnapshot? = runCatching {
@@ -141,6 +154,7 @@ class WeatherRepository(
         val daily = dailyAdapter.fromJson(dailyJson).orEmpty()
         val aq = airQualityJson?.let { runCatching { aqAdapter.fromJson(it) }.getOrNull() }
         val models = runCatching { modelAdapter.fromJson(modelComparisonJson).orEmpty() }.getOrDefault(emptyList())
+        val minutely = minutely15Json?.let { runCatching { minutelyAdapter.fromJson(it).orEmpty() }.getOrNull() }.orEmpty()
         WeatherSnapshot(
             locationKey = locationKey,
             locationName = locationName,
@@ -155,7 +169,8 @@ class WeatherRepository(
             modelComparison = models,
             fetchedAtEpochMs = fetchedAtEpochMs,
             dataSourceName = dataSourceName,
-            isFromCache = true
+            isFromCache = true,
+            minutely15 = minutely
         )
     }.getOrNull()
 }

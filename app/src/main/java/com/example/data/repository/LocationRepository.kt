@@ -40,7 +40,9 @@ class LocationRepository(
             lastUpdatedEpochMs = System.currentTimeMillis(),
             cachedTempC = existing?.cachedTempC,
             cachedWmoCode = existing?.cachedWmoCode,
-            cachedIsDay = existing?.cachedIsDay ?: true
+            cachedIsDay = existing?.cachedIsDay ?: true,
+            cachedPrecipProb = existing?.cachedPrecipProb,
+            isDefault = existing?.isDefault ?: false
         )
         dao.upsert(entity)
         return entity.toDomain()
@@ -61,7 +63,9 @@ class LocationRepository(
             lastUpdatedEpochMs = 0L,
             cachedTempC = null,
             cachedWmoCode = null,
-            cachedIsDay = true
+            cachedIsDay = true,
+            cachedPrecipProb = null,
+            isDefault = false
         )
         dao.upsert(entity)
         return entity.toDomain()
@@ -71,14 +75,33 @@ class LocationRepository(
         dao.deleteFavoriteByKey(locationKey)
     }
 
+    suspend fun moveFavorite(locationKey: String, moveUp: Boolean) {
+        val favorites = dao.getAll().filter { !it.isCurrentAuto }.toMutableList()
+        val idx = favorites.indexOfFirst { it.locationKey == locationKey }
+        if (idx == -1) return
+        val targetIdx = if (moveUp) idx - 1 else idx + 1
+        if (targetIdx !in favorites.indices) return
+        val item = favorites.removeAt(idx)
+        favorites.add(targetIdx, item)
+        favorites.forEachIndexed { order, loc ->
+            dao.updateSortOrder(loc.locationKey, order)
+        }
+    }
+
+    suspend fun setDefaultLocation(locationKey: String) {
+        dao.clearDefaults()
+        dao.setDefault(locationKey)
+    }
+
     suspend fun updateWeatherSummary(
         key: String,
         tempC: Double,
         wmoCode: Int,
         isDay: Boolean,
+        precipProb: Int?,
         updatedAt: Long
     ) {
-        dao.updateWeatherSummary(key, tempC, wmoCode, isDay, updatedAt)
+        dao.updateWeatherSummary(key, tempC, wmoCode, isDay, precipProb, updatedAt)
     }
 
     private fun SavedLocationEntity.toDomain() = SavedLocation(
@@ -93,12 +116,13 @@ class LocationRepository(
         lastUpdatedEpochMs = lastUpdatedEpochMs,
         cachedTempC = cachedTempC,
         cachedWmoCode = cachedWmoCode,
-        cachedIsDay = cachedIsDay
+        cachedIsDay = cachedIsDay,
+        cachedPrecipProb = cachedPrecipProb,
+        isDefault = isDefault
     )
 
     companion object {
         const val AUTO_LOCATION_KEY = "auto"
-        // Neutral fallback ONLY used when user has neither location permission nor saved favorites yet
         val DEFAULT_PRAGUE_FALLBACK = GeocodingResult(
             name = "Praha",
             admin1 = "Hlavní město Praha",

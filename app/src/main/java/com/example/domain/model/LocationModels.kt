@@ -12,7 +12,9 @@ data class SavedLocation(
     val lastUpdatedEpochMs: Long = 0L,
     val cachedTempC: Double? = null,
     val cachedWmoCode: Int? = null,
-    val cachedIsDay: Boolean = true
+    val cachedIsDay: Boolean = true,
+    val cachedPrecipProb: Int? = null,
+    val isDefault: Boolean = false
 )
 
 data class GeocodingResult(

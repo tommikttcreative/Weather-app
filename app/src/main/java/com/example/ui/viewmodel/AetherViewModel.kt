@@ -213,6 +213,19 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun moveFavoriteLocation(locationKey: String, moveUp: Boolean) {
+        viewModelScope.launch {
+            container.locationRepository.moveFavorite(locationKey, moveUp)
+        }
+    }
+
+    fun setDefaultLocation(locationKey: String) {
+        viewModelScope.launch {
+            container.locationRepository.setDefaultLocation(locationKey)
+            updateSettings { it.copy(selectedLocationKey = locationKey) }
+        }
+    }
+
     fun onSearchQueryChanged(query: String) {
         _searchQuery.value = query
         searchJob?.cancel()
@@ -308,6 +321,7 @@ class AetherViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
 
+        all.firstOrNull { it.isDefault }?.let { return it }
         all.firstOrNull { it.isCurrentAuto }?.let { return it }
         all.firstOrNull()?.let { return it }
 

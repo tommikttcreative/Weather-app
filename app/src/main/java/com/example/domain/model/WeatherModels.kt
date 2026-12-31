@@ -14,7 +14,8 @@ data class WeatherSnapshot(
     val modelComparison: List<ModelComparisonPoint>,
     val fetchedAtEpochMs: Long,
     val dataSourceName: String = "Open-Meteo",
-    val isFromCache: Boolean = false
+    val isFromCache: Boolean = false,
+    val minutely15: List<Minutely15Forecast> = emptyList()
 ) {
     fun ageMinutes(nowEpochMs: Long = System.currentTimeMillis()): Long =
         ((nowEpochMs - fetchedAtEpochMs).coerceAtLeast(0L)) / 60_000L
@@ -102,6 +103,12 @@ data class ModelComparisonPoint(
     val next24hMinC: Double,
     val next24hPrecipMm: Double,
     val maxWindKmh: Double
+)
+
+data class Minutely15Forecast(
+    val timeIso: String,
+    val precipitationMm: Double,
+    val wmoCode: Int
 )
 
 sealed interface WeatherUiState {

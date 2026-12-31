@@ -9,7 +9,14 @@ data class OpenMeteoForecastResponse(
     val timezone: String = "auto",
     val current: OpenMeteoCurrentDto? = null,
     val hourly: OpenMeteoHourlyDto? = null,
-    val daily: OpenMeteoDailyDto? = null
+    val daily: OpenMeteoDailyDto? = null,
+    @Json(name = "minutely_15") val minutely15: OpenMeteoMinutely15Dto? = null
+)
+
+data class OpenMeteoMinutely15Dto(
+    val time: List<String> = emptyList(),
+    val precipitation: List<Double?> = emptyList(),
+    @Json(name = "weather_code") val weatherCode: List<Int?> = emptyList()
 )
 
 data class OpenMeteoCurrentDto(

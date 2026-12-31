@@ -113,7 +113,7 @@ class RadarViewModel(application: Application) : AndroidViewModel(application) {
         val timeline = currentTimeline ?: return
         pause()
         val latestIndex = (timeline.pastFrames.size - 1).coerceAtLeast(0)
-        selectFrame(latestIndex, userLat, userLon, zoom, prefetchLimit)
+        selectFrame(latestIndex, userLat, userLon, zoom.coerceIn(3, maxSupportedZoom), prefetchLimit)
     }
 
     fun togglePlayback(userLat: Double, userLon: Double, zoom: Int, prefetchLimit: Int) {
@@ -128,7 +128,7 @@ class RadarViewModel(application: Application) : AndroidViewModel(application) {
                 while (isActive && _isPlaying.value) {
                     delay(700L)
                     val next = (_selectedFrameIndex.value + 1) % timeline.allFrames.size
-                    selectFrame(next, userLat, userLon, zoom, prefetchLimit)
+                    selectFrame(next, userLat, userLon, zoom.coerceIn(3, maxSupportedZoom), prefetchLimit)
                 }
             }
         }

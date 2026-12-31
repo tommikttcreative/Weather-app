@@ -57,8 +57,17 @@ interface SavedLocationDao {
     @Query("DELETE FROM saved_locations WHERE isCurrentAuto = 1")
     suspend fun deleteCurrentAuto()
 
-    @Query("UPDATE saved_locations SET cachedTempC = :tempC, cachedWmoCode = :wmoCode, cachedIsDay = :isDay, lastUpdatedEpochMs = :updatedAt WHERE locationKey = :key")
-    suspend fun updateWeatherSummary(key: String, tempC: Double, wmoCode: Int, isDay: Boolean, updatedAt: Long)
+    @Query("UPDATE saved_locations SET cachedTempC = :tempC, cachedWmoCode = :wmoCode, cachedIsDay = :isDay, cachedPrecipProb = :precipProb, lastUpdatedEpochMs = :updatedAt WHERE locationKey = :key")
+    suspend fun updateWeatherSummary(key: String, tempC: Double, wmoCode: Int, isDay: Boolean, precipProb: Int?, updatedAt: Long)
+
+    @Query("UPDATE saved_locations SET sortOrder = :sortOrder WHERE locationKey = :key")
+    suspend fun updateSortOrder(key: String, sortOrder: Int)
+
+    @Query("UPDATE saved_locations SET isDefault = 0")
+    suspend fun clearDefaults()
+
+    @Query("UPDATE saved_locations SET isDefault = 1 WHERE locationKey = :key")
+    suspend fun setDefault(key: String)
 }
 
 @Dao
